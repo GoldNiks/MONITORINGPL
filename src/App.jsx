@@ -9,37 +9,20 @@ import {
 const STORAGE_KEY = "supplier-market-hub:v1";
 
 const SAMPLE = {
-  sampleData: true,
+  sampleData: false,
   suppliers: [
-    { id: "grade", name: "Grade Market", username: "grade_market_bot", balance: 0, apiEnabled: false },
-    { id: "pallas", name: "Pallas Store", username: "pallas_store_bot", balance: 0, apiEnabled: false },
-    { id: "socrate", name: "Socrate Store", username: "socrate_store_bot", balance: 0, apiEnabled: false },
-    { id: "ahlis", name: "AhlisShop", username: "ahlisshop_bot", balance: 0, apiEnabled: false },
-    { id: "aethel", name: "Aethel Store", username: "aethel_store_bot", balance: 0, apiEnabled: false },
-    { id: "sandro", name: "sandromania", username: "sandromania", balance: 37, apiEnabled: true },
-    { id: "piggy", name: "PiggyAI_Bot", username: "PiggyAI_Bot", balance: 0, apiEnabled: false },
-    { id: "aicenter", name: "AI Center VN", username: "ai_center_vn_bot", balance: 0, apiEnabled: false }
+    {
+      id: "sandromania",
+      name: "Sandromania",
+      username: "sandromania_bot",
+      balance: 0,
+      apiEnabled: false,
+      connectionStatus: "documentation_required"
+    }
   ],
-  offers: [
-    { id: "claude", supplierId: "sandro", title: "claude pro 6-7d pro", category: "Claude", subtitle: "Pro · 7d", price: 667, stock: 18, minOrder: 1, maxOrder: 100, kind: "Pro", description: "Доступ Claude Pro на 7 дней.", apiAvailable: true },
-    { id: "gemini-card", supplierId: "sandro", title: "Gemini plus 12m (card)", category: "Gemini & Antigravity", subtitle: "Plus · 12m · карта", price: 66, stock: 1603, minOrder: 1, maxOrder: 500, kind: "Card", description: "Подписка Gemini Plus.", apiAvailable: true },
-    { id: "gemini-cdk", supplierId: "sandro", title: "Gemini pro 3m CDK (no card)", category: "Gemini & Antigravity", subtitle: "Pro · CDK", price: 183, stock: 268, minOrder: 1, maxOrder: 200, kind: "CDK", description: "Код активации Gemini Pro.", apiAvailable: true },
-    { id: "chat-go", supplierId: "sandro", title: "ChatGPT GO CDK 1m", category: "ChatGPT & Codex", subtitle: "GO · 1m · CDK", price: 375, stock: 49, minOrder: 1, maxOrder: 50, kind: "CDK", description: "Доступ ChatGPT GO на один месяц.", apiAvailable: true },
-    { id: "chat-plus", supplierId: "sandro", title: "ChatGPT plus 1m CDK", category: "ChatGPT & Codex", subtitle: "Plus · 1m", price: 1384, stock: 52, minOrder: 1, maxOrder: 50, kind: "CDK", description: "Доступ ChatGPT Plus на один месяц.", apiAvailable: true },
-    { id: "chat-pro100", supplierId: "sandro", title: "ChatGPT PRO 100$ CDK", category: "ChatGPT & Codex", subtitle: "Pro · CDK", price: 7671, stock: 6, minOrder: 1, maxOrder: 5, kind: "CDK", description: "Позиция ChatGPT PRO.", apiAvailable: true },
-    { id: "chat-pro200", supplierId: "sandro", title: "ChatGPT PRO 200$ CDK", category: "ChatGPT & Codex", subtitle: "Pro · CDK", price: 12840, stock: 2, minOrder: 1, maxOrder: 2, kind: "CDK", description: "Позиция ChatGPT PRO.", apiAvailable: true },
-    { id: "trial", supplierId: "sandro", title: "trial card 1$", category: "ChatGPT & Codex", subtitle: "Trial card · standard", price: 334, stock: 3, minOrder: 1, maxOrder: 100, kind: "Trial card", description: "Partner API не отдаёт текстовое описание товара. Подробности смотрите в Telegram-боте.", apiAvailable: true },
-    { id: "perplexity", supplierId: "sandro", title: "Perplexity pro 1m", category: "Perplexity", subtitle: "Pro · 1m", price: 625, stock: 2, minOrder: 1, maxOrder: 10, kind: "Pro", description: "Доступ Perplexity Pro на один месяц.", apiAvailable: true },
-    { id: "apple", supplierId: "sandro", title: "Apple Music Premium (до 6 месяцев) INDIVIDUAL", category: "Apple", subtitle: "Apple Music · Individual", price: 21, stock: 1038, minOrder: 1, maxOrder: 500, kind: "Individual", description: "Apple Music Individual.", apiAvailable: true }
-  ],
+  offers: [],
   purchases: []
 };
-
-SAMPLE.suppliers.forEach((supplier, index) => {
-  supplier.demo = true;
-  supplier.catalogCount = [104, 5, 10, 35, 18, 12, 90, 209][index];
-});
-SAMPLE.offers.forEach((offer) => { offer.demo = true; });
 
 function loadDb() {
   try {
@@ -72,9 +55,11 @@ function Field({ label, children }) {
 export default function App() {
   const [db, setDb] = useState(loadDb);
   const [saved, setSaved] = useState(false);
+  const [databaseReady, setDatabaseReady] = useState(false);
+  const [databaseMode, setDatabaseMode] = useState("Подключаем базу данных");
   const [activeSupplier, setActiveSupplier] = useState("all");
   const [activeCategory, setActiveCategory] = useState("Все");
-  const [activeId, setActiveId] = useState("trial");
+  const [activeId, setActiveId] = useState(null);
   const [query, setQuery] = useState("");
   const [onlyStock, setOnlyStock] = useState(true);
   const [onlyApi, setOnlyApi] = useState(false);
@@ -91,14 +76,67 @@ export default function App() {
   const searchRef = useRef(null);
 
   useEffect(() => {
+    let active = true;
+    fetch("/api/database")
+      .then((response) => {
+        if (!response.ok) throw new Error("Backend is unavailable");
+        return response.json();
+      })
+      .then((payload) => {
+        if (active && payload.database) {
+          setDb(payload.database);
+          setDatabaseMode("SQLite");
+        }
+      })
+      .catch((error) => {
+        console.warn("SQLite backend unavailable; browser storage fallback:", error);
+        if (active) setDatabaseMode("Резерв браузера");
+      })
+      .finally(() => {
+        if (active) setDatabaseReady(true);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!databaseReady) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-      setSaved(true);
     } catch (error) {
-      console.error("Could not save local catalog", error);
-      setSaved(false);
+      console.error("Browser backup failed", error);
     }
-  }, [db]);
+
+    let active = true;
+    const timer = window.setTimeout(() => {
+      fetch("/api/database", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ database: db })
+      })
+        .then((response) => {
+          if (!response.ok) throw new Error("SQLite save failed");
+          return response.json();
+        })
+        .then(() => {
+          if (active) {
+            setSaved(true);
+            setDatabaseMode("SQLite");
+          }
+        })
+        .catch((error) => {
+          console.error("SQLite backend save failed:", error);
+          if (active) {
+            setSaved(false);
+            setDatabaseMode("Резерв браузера");
+          }
+        });
+    }, 120);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [db, databaseReady]);
 
   useEffect(() => {
     const keyHandler = (e) => {
@@ -177,7 +215,7 @@ export default function App() {
     const item = { id, name, username, balance: Number(supplierForm.balance) || 0, apiEnabled: Boolean(supplierForm.apiEnabled) };
     setDb((d) => ({ ...d, sampleData: false, suppliers: editId ? d.suppliers.map((s) => s.id === editId ? item : s) : [...d.suppliers, item] }));
     setActiveSupplier(id); setModal(""); setEditId(null);
-    toastMsg("Площадка сохранена в браузере.");
+    toastMsg("Площадка сохранена в базе данных.");
   };
 
   const deleteSupplier = (supplier) => {
@@ -276,7 +314,7 @@ export default function App() {
         <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
         <button onClick={() => setModal("receipts")}><FileJson size={13} /> Чеки <small>{db.purchases.length}</small></button>
         <button onClick={() => setModal("keys")}><KeyRound size={13} /> Ключи</button>
-        <button onClick={() => toastMsg("Каталог сохранён локально. Автоопрос Telegram пока не подключён.")}><RefreshCw size={13} /> Обновить</button>
+        <button onClick={() => fetch("/api/health").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then(() => toastMsg("Локальная база SQLite доступна. Опрос поставщиков ещё требует API-подключений.")).catch(() => toastMsg("Локальный сервер базы недоступен."))}><RefreshCw size={13} /> Проверить БД</button>
       </div>
     </header>
 
@@ -304,7 +342,7 @@ export default function App() {
           </div>)}
         </div>
         <button className="add-supplier" onClick={() => { setEditId(null); setSupplierForm({ name: "", username: "", balance: "0", apiEnabled: false }); setModal("supplier"); }}><Plus size={13} /> Добавить площадку</button>
-        <div className="side-bottom"><span className="save-dot"></span><span>{saved ? "Данные сохранены" : "Сохранение..."}</span></div>
+        <div className="side-bottom"><span className="save-dot"></span><span>{saved ? "База данных сохранена" : "Сохранение..."}</span></div>
       </aside>
 
       <main className="catalog">
@@ -356,15 +394,15 @@ export default function App() {
       </aside>
     </div>
 
-    <footer className="statusbar"><span><i></i> {hasDemo ? "Есть демонстрационные записи" : "Локальная база"}</span><span>Площадки: {db.suppliers.length}</span><span>В наличии: {inStock}/{db.offers.length}</span><span className="status-save">{saved ? "Сохранено в браузере" : "Сохранение..."}</span></footer>
+    <footer className="statusbar"><span><i></i> {hasDemo ? "Есть демонстрационные записи" : "Локальная база"}</span><span>Площадки: {db.suppliers.length}</span><span>В наличии: {inStock}/{db.offers.length}</span><span className="status-save">{saved ? "База: " + databaseMode + " · сохранено" : "База: " + databaseMode + " · сохранение..."}</span></footer>
 
-    {modal === "supplier" && <Modal title={editId ? "Редактировать площадку" : "Добавить площадку"} note="Данные сохраняются в браузере автоматически." onClose={() => setModal("")}>
+    {modal === "supplier" && <Modal title={editId ? "Редактировать площадку" : "Добавить площадку"} note="Изменения автоматически сохраняются в локальной базе SQLite." onClose={() => setModal("")}>
       <form className="form" onSubmit={saveSupplier}>
         <Field label="Название магазина"><input autoFocus value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Например, Grade Market" /></Field>
         <Field label="Telegram username"><div className="prefix-input"><span>@</span><input value={supplierForm.username} onChange={(e) => setSupplierForm({ ...supplierForm, username: e.target.value.replace(/^@/, "") })} placeholder="supplier_bot" /></div></Field>
         <Field label="Баланс в магазине, ₽"><input type="number" min="0" step="0.01" value={supplierForm.balance} onChange={(e) => setSupplierForm({ ...supplierForm, balance: e.target.value })} /></Field>
-        <label className="check-card"><input type="checkbox" checked={supplierForm.apiEnabled} onChange={(e) => setSupplierForm({ ...supplierForm, apiEnabled: e.target.checked })} /><span><b>Поставщик заявляет поддержку API-заказов</b><small>Это пометка, а не действующее подключение.</small></span></label>
-        <div className="form-note"><AlertCircle size={13} /> Для автоопроса понадобится отдельный адаптер под формат конкретного Telegram-бота.</div>
+        <label className="check-card"><input type="checkbox" checked={supplierForm.apiEnabled} onChange={(e) => setSupplierForm({ ...supplierForm, apiEnabled: e.target.checked })} /><span><b>У поставщика есть Partner API</b><small>Это пометка, а не действующее подключение.</small></span></label>
+        <div className="form-note"><AlertCircle size={13} /> Для реального мониторинга и заказа нужны документация и ключ Partner API этого магазина.</div>
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><Check size={13} /> Сохранить</button></div>
       </form>
       {editId && <button className="delete-shop" onClick={() => { const s = db.suppliers.find((x) => x.id === editId); if (s) deleteSupplier(s); setModal(""); }}><Trash2 size={13} /> Удалить площадку</button>}
@@ -406,9 +444,9 @@ export default function App() {
     </Modal>}
 
     {modal === "keys" && <Modal title="API и подключения" note="Состояние интеграций приложения." onClose={() => setModal("")}>
-      <div className="integration"><Bot size={18} /><div><b>Telegram-поставщики</b><small>Список магазинов и переходы в Telegram работают. Автоматический опрос требует серверного адаптера под каждого бота.</small><em>Не подключено</em></div></div>
-      <div className="integration"><KeyRound size={18} /><div><b>Покупка по API</b><small>Флажки API в карточках пока справочные. Заявки сохраняются локально.</small><em>Не подключено</em></div></div>
-      <div className="form-note"><AlertCircle size={13} /> Не вставляй API-ключи в эту версию: защищённого серверного хранилища секретов ещё нет.</div>
+      <div className="integration"><Bot size={18} /><div><b>Telegram-поставщики</b><small>Магазины хранятся в SQLite. Автоопрос включается после настройки API конкретного поставщика.</small><em>Не подключено</em></div></div>
+      <div className="integration"><KeyRound size={18} /><div><b>Покупка по API</b><small>Флажки API пока справочные. Реальное оформление заказа требует Partner API поставщика.</small><em>Не подключено</em></div></div>
+      <div className="form-note"><AlertCircle size={13} /> API-ключи пока не добавляй: для их безопасного хранения нужно подключить секреты к серверу.</div>
       <div className="form-actions"><button onClick={() => setModal("")}>Понятно</button></div>
     </Modal>}
 

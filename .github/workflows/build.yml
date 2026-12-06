@@ -1,4 +1,4 @@
-name: Build
+name: Build and test
 on:
   push:
     branches: [main]
@@ -13,4 +13,5 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - run: npm test
       - run: npm run build
