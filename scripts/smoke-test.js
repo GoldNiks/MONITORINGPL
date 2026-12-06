@@ -128,7 +128,7 @@ try {
 
   const postToSpa = await fetch(`http://127.0.0.1:${port}/not-a-route`, { method: "POST" });
   assert.equal(postToSpa.status, 404, "Non-GET requests must not receive the SPA HTML fallback");
-  assert.match(postToSpa.headers.get("content-type") || "", /text\\/plain/);
+  assert.ok((postToSpa.headers.get("content-type") || "").includes("text/plain"), "POST fallback must return plain text, not HTML");
 
   const malformedJson = await fetch(`http://127.0.0.1:${port}/api/database`, {
     method: "PUT",
