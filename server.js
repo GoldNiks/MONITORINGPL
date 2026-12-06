@@ -93,7 +93,14 @@ export async function startServer({
   }
 
 
-  const insertTelegramMessage = sqlite.prepare("INSERT OR IGNORE INTO telegram_messages (direction, supplier_username, message_id, text, reply_markup_json, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+  const insertTelegramMessage = sqlite.prepare(`
+    INSERT INTO telegram_messages (direction, supplier_username, message_id, text, reply_markup_json, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(direction, supplier_username, message_id) DO UPDATE SET
+      text = excluded.text,
+      reply_markup_json = excluded.reply_markup_json,
+      created_at = excluded.created_at
+  `);
   const pruneTelegramMessages = sqlite.prepare("DELETE FROM telegram_messages WHERE id NOT IN (SELECT id FROM telegram_messages ORDER BY id DESC LIMIT 5000)");
   const saveTelegramMessage = sqlite.transaction((message) => {
     const result = insertTelegramMessage.run(
