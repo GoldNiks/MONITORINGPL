@@ -480,7 +480,7 @@ export default function App() {
                 <span className="offer-product"><span className="offer-logo">{category.includes("Claude") ? "✳" : category.includes("Gemini") ? "✦" : category.includes("ChatGPT") ? "◎" : category.includes("Apple") ? "●" : "◈"}</span><span><strong>{offer.title}</strong><small>{offer.subtitle || offer.kind}</small></span></span>
                 <span className="offer-supplier"><i>{supplier?.name?.slice(0, 1) || "?"}</i>{supplier?.name || "—"}{supplier?.apiEnabled && offer.apiAvailable && <Zap size={10} className="bolt" />}</span>
                 <strong className={"offer-price " + (offer.price <= 100 ? "green" : "")}>{money(offer.price)}</strong>
-                <span className={"offer-stock " + (!hasPurchasableStock(offer) || Number(offer.stock) <= 5 ? "low" : "")}>{offer.stock}</span>
+                <span className={"offer-stock " + (!hasPurchasableStock(offer) || Number(offer.stock) <= 5 ? "low" : "")}>{["unknown", "price_only"].includes(offer.stockStatus) ? "—" : offer.stock}</span>
               </button>;
             })}
           </section>)}
