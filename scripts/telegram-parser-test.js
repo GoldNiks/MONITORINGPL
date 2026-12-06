@@ -38,4 +38,22 @@ assert.equal(parseSupplierCatalog("ChatGPT Plus — 5 USD — stock: 10").length
 assert.equal(parseSupplierCatalog("Оплатить заказ на 500 ₽").length, 0);
 assert.equal(parseSupplierCatalog("ChatGPT Plus — 290 ₽\nChatGPT Plus — 290 ₽").length, 1, "Duplicate product lines must be collapsed");
 
+const multiLineBlocks = parseSupplierCatalog([
+  "ChatGPT Plus 1 month",
+  "Цена: 290 ₽",
+  "Остаток: 15 шт.",
+  "Claude Pro",
+  "450 руб.",
+  "Доступно: 8",
+  "Баланс: 5000 ₽"
+].join("\n"));
+assert.equal(multiLineBlocks.length, 2, "Multi-line supplier product blocks must be recognized");
+assert.deepEqual(
+  multiLineBlocks.map(({ title, price, stock }) => ({ title, price, stock })),
+  [
+    { title: "ChatGPT Plus 1 month", price: 290, stock: 15 },
+    { title: "Claude Pro", price: 450, stock: 8 }
+  ]
+);
+
 console.log("PASS: Telegram supplier price and stock parser.");
