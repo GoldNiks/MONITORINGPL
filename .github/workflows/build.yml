@@ -28,6 +28,30 @@ jobs:
       - name: Install dependencies and rebuild native modules
         run: npm install
 
+      - name: Audit npm dependency vulnerabilities
+        shell: pwsh
+        run: |
+          npm audit --json > npm-audit.json
+          $auditExitCode = $LASTEXITCODE
+          $report = Get-Content -Raw npm-audit.json | ConvertFrom-Json
+          $counts = $report.metadata.vulnerabilities
+          Write-Host "npm audit exit code: $auditExitCode"
+          Write-Host "Vulnerability counts: info=$($counts.info), low=$($counts.low), moderate=$($counts.moderate), high=$($counts.high), critical=$($counts.critical)"
+          foreach ($entry in $report.vulnerabilities.PSObject.Properties) {
+            $vulnerability = $entry.Value
+            Write-Host "PACKAGE $($entry.Name) | severity=$($vulnerability.severity) | direct=$($vulnerability.isDirect) | range=$($vulnerability.range) | fix=$($vulnerability.fixAvailable)"
+            foreach ($advisory in $vulnerability.via) {
+              if ($advisory -is [string]) {
+                Write-Host "  dependency: $advisory"
+              } else {
+                Write-Host "  advisory: $($advisory.title) | url=$($advisory.url) | range=$($advisory.range)"
+              }
+            }
+          }
+          if ($counts.high -gt 0 -or $counts.critical -gt 0) {
+            throw "High or critical npm vulnerabilities must be resolved before release."
+          }
+
       - name: Test SQLite persistence
         run: npm test
 
