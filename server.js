@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateDatabase } from "./shared/database-schema.js";
+import { createTelegramBotConnector } from "./shared/telegram-bot.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -25,7 +26,11 @@ export async function startServer({
   host = "127.0.0.1",
   port = Number(process.env.PORT || 3001),
   databaseFile = process.env.DB_PATH || path.join(__dirname, "data", "supplier-hub.sqlite"),
-  serveStatic = process.env.NODE_ENV === "production"
+  serveStatic = process.env.NODE_ENV === "production",
+  telegramTokenStore = null,
+  telegramFetch = globalThis.fetch,
+  telegramPollTimeoutSeconds = 15,
+  telegramPollRetryDelayMs = 1500
 } = {}) {
   fs.mkdirSync(path.dirname(databaseFile), { recursive: true });
 
@@ -33,6 +38,20 @@ export async function startServer({
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS telegram_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      direction TEXT NOT NULL CHECK (direction IN ('incoming', 'outgoing')),
+      supplier_username TEXT NOT NULL,
+      message_id INTEGER,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_telegram_messages_username_id ON telegram_messages(supplier_username, id);
+    CREATE TABLE IF NOT EXISTS telegram_state (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      last_update_id INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT OR IGNORE INTO telegram_state (id, last_update_id) VALUES (1, 0);
     CREATE TABLE IF NOT EXISTS app_state (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       payload TEXT NOT NULL,
@@ -51,6 +70,25 @@ export async function startServer({
     writeState.run(JSON.stringify(initialDatabase), new Date().toISOString());
   }
 
+
+  const insertTelegramMessage = sqlite.prepare("INSERT INTO telegram_messages (direction, supplier_username, message_id, text, created_at) VALUES (?, ?, ?, ?, ?)");
+  const listTelegramMessages = sqlite.prepare("SELECT id, direction, supplier_username AS supplierUsername, message_id AS messageId, text, created_at AS createdAt FROM telegram_messages WHERE (? = '' OR supplier_username = ?) ORDER BY id DESC LIMIT ?");
+  const readTelegramOffset = sqlite.prepare("SELECT last_update_id FROM telegram_state WHERE id = 1");
+  const writeTelegramOffset = sqlite.prepare("UPDATE telegram_state SET last_update_id = ? WHERE id = 1");
+  const telegram = createTelegramBotConnector({
+    tokenStore: telegramTokenStore,
+    fetchImpl: telegramFetch,
+    pollTimeoutSeconds: telegramPollTimeoutSeconds,
+    pollRetryDelayMs: telegramPollRetryDelayMs,
+    loadOffset: async () => Number(readTelegramOffset.get()?.last_update_id) || 0,
+    saveOffset: async (value) => { writeTelegramOffset.run(Math.max(0, Math.floor(Number(value) || 0))); },
+    onMessage: async (message) => {
+      const username = String(message.supplierUsername || "").replace(/^@/, "").toLowerCase();
+      if (!/^[a-z0-9_]{5,32}$/.test(username)) return;
+      insertTelegramMessage.run(message.direction, username, message.messageId, String(message.text || "").slice(0, 4096), message.createdAt || new Date().toISOString());
+    }
+  });
+
   const api = express();
   let boundPort = port;
   api.disable("x-powered-by");
@@ -68,6 +106,50 @@ export async function startServer({
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Content-Security-Policy", "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'");
     next();
+  });
+
+
+  api.get("/api/telegram/status", (_req, res) => {
+    res.json({ status: telegram.getStatus() });
+  });
+
+  api.get("/api/telegram/messages", (req, res) => {
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 100;
+    const username = String(req.query.username || "").trim().replace(/^@/, "").toLowerCase();
+    if (username && !/^[a-z0-9_]{5,32}$/.test(username)) {
+      return res.status(400).json({ error: "Некорректный Telegram username." });
+    }
+    const rows = listTelegramMessages.all(username, username, limit).reverse();
+    res.json({ messages: rows });
+  });
+
+  api.post("/api/telegram/connect", async (req, res) => {
+    try {
+      const status = await telegram.connect(req.body?.token);
+      res.json({ ok: true, status });
+    } catch (error) {
+      const message = error?.message || "Не удалось подключить Telegram-бота.";
+      res.status(message.includes("защищённое хранилище") ? 503 : 400).json({ error: message });
+    }
+  });
+
+  api.post("/api/telegram/disconnect", async (_req, res) => {
+    try {
+      const status = await telegram.disconnect();
+      res.json({ ok: true, status });
+    } catch (error) {
+      res.status(500).json({ error: error?.message || "Не удалось отключить Telegram-бота." });
+    }
+  });
+
+  api.post("/api/telegram/send", async (req, res) => {
+    try {
+      const result = await telegram.sendMessage(req.body?.username, req.body?.text);
+      res.json({ ok: true, message: result });
+    } catch (error) {
+      res.status(error?.telegramCode === 401 ? 401 : 400).json({ error: error?.message || "Не удалось отправить сообщение Telegram." });
+    }
   });
 
   api.get("/api/health", (_req, res) => {
@@ -156,22 +238,22 @@ export async function startServer({
 
   console.log(`AI Shop Hub API listening on http://${host}:${actualPort}`);
   console.log(`SQLite database: ${databaseFile}`);
+  void telegram.restore().catch((error) => console.error("Could not restore Telegram connection:", error?.message || error));
 
   return {
     port: actualPort,
     host,
     databaseFile,
-    close: () => new Promise((resolve, reject) => {
-      httpServer.close((error) => {
-        try {
-          sqlite.close();
-        } catch (closeError) {
-          if (!error) error = closeError;
-        }
-        if (error) reject(error);
-        else resolve();
+    close: async () => {
+      await telegram.shutdown();
+      await new Promise((resolve, reject) => {
+        httpServer.close((error) => {
+          try { sqlite.close(); } catch (closeError) { if (!error) error = closeError; }
+          if (error) reject(error);
+          else resolve();
+        });
       });
-    })
+    }
   };
 }
 

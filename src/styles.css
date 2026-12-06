@@ -22,3 +22,49 @@
 @media(max-width:1120px){.workspace{grid-template-columns:170px minmax(380px,1fr) 260px}.brand{width:160px;flex-basis:160px}.top-header{gap:9px;padding:0 9px}.top-actions button{padding:0 5px}.category-toolbar{padding:0 8px}.column-head,.offer-row{grid-template-columns:minmax(150px,1.5fr) minmax(95px,.9fr) 77px 50px}}
 @media(max-width:850px){.workspace{grid-template-columns:58px minmax(0,1fr)}.supplier-sidebar{padding:12px 5px 0}.side-head,.all-platforms span:not(.platform-icon),.all-platforms strong,.wallet-row,.supplier-copy,.supplier-count,.supplier-more,.add-supplier,.side-bottom{display:none}.all-platforms{justify-content:center;padding:8px 0}.supplier-row{justify-content:center}.supplier-main{justify-content:center;padding:6px 0}.details{position:fixed;z-index:15;right:0;top:90px;bottom:26px;width:275px;box-shadow:-15px 0 35px rgba(0,0,0,.4);transform:translateX(100%);transition:transform .2s}.details:focus-within,.details:hover{transform:translateX(0)}.column-head,.offer-row{grid-template-columns:minmax(170px,1.6fr) minmax(95px,1fr) 75px 48px}.top-actions button:not(:last-child){display:none}.brand{width:138px;flex-basis:138px}}
 @media(max-width:580px){.top-header{height:auto;min-height:48px;flex-wrap:wrap;padding:8px}.brand{flex:1 1 115px}.global-search{order:3;flex-basis:100%;max-width:none}.category-toolbar{align-items:flex-start;flex-direction:column;padding:6px 8px;gap:4px}.category-scroll{width:100%}.toggles{width:100%;justify-content:flex-end}.workspace{grid-template-columns:47px minmax(0,1fr)}.catalog-head{padding:0 6px}.column-head{grid-template-columns:minmax(130px,1fr) 70px 58px}.column-head span:nth-child(2){display:none}.offer-row{grid-template-columns:minmax(130px,1fr) 70px 58px;padding:5px 6px}.offer-supplier{display:none}.group-head small{display:none}.group-head>strong{flex:1}.add-offer{font-size:0;padding:6px 7px}.sample-warning{align-items:flex-start;line-height:1.4}.sample-warning button{max-width:70px;white-space:normal}.details{top:110px;width:min(88vw,290px)}.statusbar{gap:8px;font-size:7px}.statusbar>span:nth-child(3){display:none}.two-fields{grid-template-columns:1fr}}
+
+
+.telegram-panel{display:flex;flex-direction:column;gap:11px;min-width:0}
+.telegram-connect-card,.telegram-chat-card{border:1px solid #2b2b33;border-radius:8px;background:#101014;overflow:hidden}
+.telegram-connect-head{display:flex;align-items:center;gap:9px;padding:11px}
+.telegram-icon{width:29px;height:29px;display:grid;place-items:center;color:#cbb5ff;border:1px solid #413454;border-radius:8px;background:#211b2b}
+.telegram-connect-head>div,.telegram-chat-head>div{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.telegram-connect-head b,.telegram-chat-head b{color:#e1e1e7;font-size:10px}
+.telegram-connect-head small,.telegram-chat-head small{color:#85858e;font-size:8px}
+.telegram-state{padding:4px 7px;border:1px solid #493b2d;border-radius:20px;color:#d4ad75;background:#251d14;font-size:8px;white-space:nowrap}
+.telegram-state.online{color:#73d2a4;border-color:#284838;background:#14241b}
+.telegram-token-form{display:flex;gap:7px;padding:0 11px 11px}
+.telegram-token-form input,.telegram-compose input,.telegram-chat-tools select{height:33px;min-width:0;flex:1;padding:0 9px;color:#e8e8ed;border:1px solid #34343c;border-radius:6px;background:#0b0b0f;font-size:9px}
+.telegram-token-form input::placeholder,.telegram-compose input::placeholder{color:#686872}
+.telegram-token-form button,.telegram-connected-actions button,.telegram-chat-tools button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:0 10px;color:#d6d6de;border:1px solid #34343c;border-radius:6px;background:#1a1a20;font-size:8px;white-space:nowrap}
+.telegram-token-form button.primary{color:#fff;border-color:#7555b3;background:#604394}
+.telegram-token-form button:disabled,.telegram-connected-actions button:disabled,.telegram-chat-tools button:disabled{opacity:.55;cursor:wait}
+.telegram-connected-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 11px 11px}
+.telegram-connected-actions span{display:flex;align-items:center;gap:5px;color:#79cba0;font-size:8px}
+.telegram-connected-actions button{color:#dfa4a4;border-color:#4a3030;background:#211617}
+.telegram-requirement{display:flex;gap:8px;padding:9px;color:#cfb47d;border:1px solid #423623;border-radius:7px;background:#201a12}
+.telegram-requirement>svg{flex:0 0 auto;margin-top:1px}
+.telegram-requirement div{display:flex;flex-direction:column;gap:4px}
+.telegram-requirement b{font-size:9px}
+.telegram-requirement span{color:#b9a77f;font-size:8px;line-height:1.55}
+.telegram-chat-head{display:flex;align-items:center;gap:8px;padding:10px;border-bottom:1px solid #282830}
+.telegram-chat-head button{width:25px;height:25px;display:grid;place-items:center;color:#9797a0;border:1px solid #303039;border-radius:5px;background:#19191f}
+.telegram-chat-tools{display:flex;gap:7px;padding:9px 10px;border-bottom:1px solid #24242a}
+.telegram-chat-tools select{color-scheme:dark}
+.telegram-messages{display:flex;flex-direction:column;gap:7px;min-height:125px;max-height:230px;overflow:auto;padding:10px}
+.telegram-empty{display:grid;place-items:center;min-height:110px;padding:15px;color:#777781;text-align:center;font-size:9px;line-height:1.5}
+.telegram-message{max-width:90%;padding:7px 8px;border:1px solid #2e2e36;border-radius:7px;background:#19191f}
+.telegram-message.outgoing{align-self:flex-end;border-color:#443653;background:#211c2b}
+.telegram-message-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:5px;color:#a89abc;font-size:7px}
+.telegram-message-meta time{color:#73737d}
+.telegram-message-text{color:#d7d7de;font-size:9px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.telegram-compose{display:flex;gap:7px;padding:0 10px 10px}
+.telegram-compose input{height:34px}
+.telegram-compose button{width:34px;height:34px;display:grid;place-items:center;color:white;border:1px solid #6b4ba5;border-radius:6px;background:#5e418e}
+.telegram-compose button:disabled{opacity:.4;cursor:not-allowed}
+.telegram-inline-error,.telegram-error{padding:8px;color:#e0a1a1;border:1px solid #4a3030;border-radius:6px;background:#211515;font-size:8px;line-height:1.5;overflow-wrap:anywhere}
+.telegram-error{display:flex;justify-content:space-between;gap:8px}
+.telegram-error button{color:#d5a5a5;border:0;background:transparent;font-size:14px}
+.telegram-footnote{color:#777781;font-size:8px;line-height:1.55}
+.telegram-spin{animation:telegram-spin 1s linear infinite}
+@keyframes telegram-spin{to{transform:rotate(360deg)}}
