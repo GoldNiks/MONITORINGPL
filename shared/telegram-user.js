@@ -1,0 +1,479 @@
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function normalizeUsername(value) {
+  const username = String(value || "").trim().replace(/^@/, "").toLowerCase();
+  if (!/^[a-z0-9_]{5,32}$/.test(username)) {
+    throw new Error("Укажи корректный Telegram username поставщика.");
+  }
+  return username;
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+const SAFE_MENU_LABEL = /(?:каталог|товар|ассортимент|тариф|подписк|пакет|цен[аы]?|прайс|остат|налич|products?|catalog|prices?|stock|availability)/i;
+const UNSAFE_MENU_LABEL = /(?:купить|покуп|заказ|оплат|плат[её]ж|пополн|активир|вывод|checkout|purchase|order|payment|pay|buy|withdraw|balance)/i;
+
+function markupForUi(markup) {
+  if (!markup || !Array.isArray(markup.rows)) return null;
+  const rows = markup.rows.map((row) => (row.buttons || []).map((button) => ({
+    text: String(button.text || "").slice(0, 100),
+    type: String(button.className || button.constructor?.name || "button")
+  })));
+  const className = String(markup.className || markup.constructor?.name || "");
+  return /Inline/i.test(className)
+    ? { inline_keyboard: rows }
+    : { keyboard: rows };
+}
+
+export function createTelegramUserConnector({
+  accountStore,
+  onMessage = async () => {},
+  onStatus = async () => {},
+  loginTimeoutMs = 180000
+} = {}) {
+  let client = null;
+  let account = null;
+  let loginTask = null;
+  let currentCodeInput = null;
+  let currentPasswordInput = null;
+  let currentEmailInput = null;
+  let currentEmailCodeInput = null;
+  let stepSignal = deferred();
+  let loginStep = "";
+  let loginHint = "";
+  let lastError = "";
+  let lastMessageAt = null;
+  let eventHandler = null;
+  let eventBuilder = null;
+  let stopped = false;
+  const autoFollowCounts = new Map();
+  const autoFollowSeen = new Set();
+
+  const state = () => ({
+    connected: Boolean(client && account),
+    connecting: Boolean(loginTask && !account),
+    loginStep,
+    loginHint,
+    accountName: account?.firstName
+      ? [account.firstName, account.lastName].filter(Boolean).join(" ")
+      : null,
+    accountUsername: account?.username || null,
+    phone: account?.phone || null,
+    lastError,
+    lastMessageAt,
+    mode: "telegram-mtproto-user"
+  });
+
+  function setLoginStep(value, hint = "") {
+    loginStep = value;
+    loginHint = hint;
+    stepSignal.resolve();
+    stepSignal = deferred();
+    void onStatus(state()).catch(() => {});
+  }
+
+  async function loadLibrary() {
+    const [clientModule, sessionModule, eventModule, tlModule] = await Promise.all([
+      import("teleproto"),
+      import("teleproto/sessions"),
+      import("teleproto/events"),
+      import("teleproto/tl")
+    ]);
+    return {
+      TelegramClient: clientModule.TelegramClient,
+      StringSession: sessionModule.StringSession,
+      NewMessage: eventModule.NewMessage,
+      Api: tlModule.Api
+    };
+  }
+
+  function buildClient(credentials, savedSession = "") {
+    return loadLibrary().then(({ TelegramClient, StringSession, NewMessage, Api }) => {
+      const session = new StringSession(savedSession);
+      const telegramClient = new TelegramClient(
+        session,
+        Number(credentials.apiId),
+        String(credentials.apiHash),
+        {
+          connectionRetries: 5,
+          requestRetries: 3,
+          retryDelay: 1000,
+          floodSleepThreshold: 5,
+          catchUp: true,
+          sequentialUpdates: true
+        }
+      );
+      return { telegramClient, NewMessage, Api };
+    });
+  }
+
+  async function persistSession() {
+    if (!client || !account || !account.apiId || !account.apiHash) return;
+    if (accountStore && typeof accountStore.save === "function") {
+      await accountStore.save(JSON.stringify({
+        apiId: account.apiId,
+        apiHash: account.apiHash,
+        phone: account.phone || "",
+        session: client.session.save()
+      }));
+    }
+  }
+
+  async function detachEvents() {
+    if (client && eventHandler && eventBuilder) {
+      try { client.removeEventHandler(eventHandler, eventBuilder); } catch {}
+    }
+    eventHandler = null;
+    eventBuilder = null;
+  }
+
+  async function autoFollowMenu(username, message, Api) {
+    if (!client || !message?.replyMarkup?.rows?.length) return;
+    const messageId = Number(message.id) || 0;
+    const dedupeKey = username + ":" + messageId;
+    if (!messageId || autoFollowSeen.has(dedupeKey)) return;
+    autoFollowSeen.add(dedupeKey);
+
+    const sentCount = autoFollowCounts.get(username) || 0;
+    if (sentCount >= 12) return;
+
+    const buttons = [];
+    for (const row of message.replyMarkup.rows || []) {
+      for (const button of row.buttons || []) {
+        const label = String(button.text || "").trim();
+        if (!label || label.length > 100 || !SAFE_MENU_LABEL.test(label) || UNSAFE_MENU_LABEL.test(label)) continue;
+        buttons.push(button);
+      }
+    }
+
+    // Follow only read-only catalogue/price/stock branches. Purchase, payment,
+    // activation and balance buttons are deliberately never triggered.
+    for (const button of buttons.slice(0, 2)) {
+      if ((autoFollowCounts.get(username) || 0) >= 12) break;
+      try {
+        if (button.data && /Callback/i.test(String(button.className || ""))) {
+          const peer = await client.getInputEntity("@" + username);
+          await client.invoke(new Api.messages.GetBotCallbackAnswer({
+            peer,
+            msgId: messageId,
+            data: button.data
+          }));
+        } else {
+          await client.sendMessage("@" + username, { message: String(button.text).trim() });
+        }
+        autoFollowCounts.set(username, (autoFollowCounts.get(username) || 0) + 1);
+        await sleep(1300);
+      } catch (error) {
+        lastError = error?.message || "Не удалось открыть раздел каталога поставщика.";
+        void onStatus(state()).catch(() => {});
+        break;
+      }
+    }
+
+    if (autoFollowSeen.size > 5000) {
+      const keep = Array.from(autoFollowSeen).slice(-2000);
+      autoFollowSeen.clear();
+      for (const key of keep) autoFollowSeen.add(key);
+    }
+  }
+
+  async function attachEvents(NewMessage, Api) {
+    await detachEvents();
+    eventBuilder = new NewMessage({ incoming: true });
+    eventHandler = async (event) => {
+      try {
+        const message = event?.message;
+        if (!message || !(event.isPrivate === true || message.isPrivate === true)) return;
+        const sender = await message.getSender();
+        if (!sender?.bot || !sender?.username) return;
+
+        const username = normalizeUsername(sender.username);
+        const text = String(message.text || "").slice(0, 4096);
+        const createdAt = new Date(Number(message.date || Math.floor(Date.now() / 1000)) * 1000).toISOString();
+        await onMessage({
+          direction: "incoming",
+          supplierUsername: username,
+          messageId: Number(message.id) || null,
+          text: text || (message.media ? "[Сообщение с вложением]" : "[Сообщение без текста]"),
+          replyMarkup: markupForUi(message.replyMarkup),
+          createdAt
+        });
+        lastMessageAt = createdAt;
+        void onStatus(state()).catch(() => {});
+        await autoFollowMenu(username, message, Api);
+        await persistSession();
+      } catch (error) {
+        lastError = error?.message || "Не удалось обработать сообщение поставщика.";
+        void onStatus(state()).catch(() => {});
+      }
+    };
+    client.addEventHandler(eventHandler, eventBuilder);
+  }
+
+  async function activateClient(telegramClient, libraries, credentials) {
+    const me = await telegramClient.getMe();
+    if (!me || me.bot) throw new Error("Telegram вернул бота вместо обычного пользовательского аккаунта.");
+    client = telegramClient;
+    account = {
+      apiId: Number(credentials.apiId),
+      apiHash: String(credentials.apiHash),
+      phone: String(credentials.phone || ""),
+      firstName: me.firstName || "",
+      lastName: me.lastName || "",
+      username: me.username || null
+    };
+    loginStep = "";
+    loginHint = "";
+    lastError = "";
+    autoFollowCounts.clear();
+    autoFollowSeen.clear();
+    await attachEvents(libraries.NewMessage, libraries.Api);
+    await persistSession();
+    await onStatus(state());
+    return state();
+  }
+
+  async function beginLogin(input) {
+    const apiId = Number(input?.apiId);
+    const apiHash = String(input?.apiHash || "").trim();
+    const phone = String(input?.phone || "").trim();
+    if (!Number.isSafeInteger(apiId) || apiId < 1 || apiId > 2147483647) {
+      throw new Error("API ID должен быть целым числом из my.telegram.org.");
+    }
+    if (!/^[a-f0-9]{32}$/i.test(apiHash)) {
+      throw new Error("API Hash должен содержать 32 шестнадцатеричных символа.");
+    }
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
+      throw new Error("Укажи номер Telegram в международном формате, например +79990000000.");
+    }
+    if (!accountStore || typeof accountStore.save !== "function") {
+      throw new Error("В этой сборке недоступно защищённое хранилище Telegram-сессии.");
+    }
+
+    await disconnect();
+    const libraries = await loadLibrary();
+    const telegramClient = new libraries.TelegramClient(
+      new libraries.StringSession(""),
+      apiId,
+      apiHash,
+      {
+        connectionRetries: 5,
+        requestRetries: 3,
+        retryDelay: 1000,
+        floodSleepThreshold: 5,
+        catchUp: true,
+        sequentialUpdates: true
+      }
+    );
+
+    currentCodeInput = deferred();
+    currentPasswordInput = deferred();
+    currentEmailInput = deferred();
+    currentEmailCodeInput = deferred();
+    loginTask = telegramClient.start({
+      phoneNumber: async () => phone,
+      phoneCode: async () => {
+        setLoginStep("code");
+        const current = currentCodeInput;
+        currentCodeInput = deferred();
+        return current.promise;
+      },
+      password: async (hint) => {
+        setLoginStep("password", String(hint || ""));
+        const current = currentPasswordInput;
+        currentPasswordInput = deferred();
+        return current.promise;
+      },
+      emailAddress: async () => {
+        setLoginStep("email");
+        const current = currentEmailInput;
+        currentEmailInput = deferred();
+        return current.promise;
+      },
+      emailVerification: async () => {
+        setLoginStep("email_code");
+        const current = currentEmailCodeInput;
+        currentEmailCodeInput = deferred();
+        return current.promise;
+      },
+      onError: async (error) => {
+        lastError = error?.message || "Telegram не принял данные авторизации.";
+        void onStatus(state()).catch(() => {});
+        return false;
+      }
+    }).then(async () => {
+      await activateClient(telegramClient, libraries, { apiId, apiHash, phone });
+      loginTask = null;
+      currentCodeInput = currentPasswordInput = currentEmailInput = currentEmailCodeInput = null;
+    }).catch(async (error) => {
+      lastError = error?.message || "Не удалось авторизовать Telegram-аккаунт.";
+      loginStep = "error";
+      loginTask = null;
+      currentCodeInput = currentPasswordInput = currentEmailInput = currentEmailCodeInput = null;
+      try { await telegramClient.disconnect(); } catch {}
+      await onStatus(state());
+    });
+
+    const timeout = new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(new Error("Telegram не запросил код авторизации за отведённое время.")), loginTimeoutMs);
+      loginTask?.finally(() => clearTimeout(timer)).catch(() => {});
+    });
+    try {
+      await Promise.race([stepSignal.promise, timeout, loginTask]);
+    } catch (error) {
+      lastError = error?.message || "Не удалось начать авторизацию Telegram.";
+      loginStep = "error";
+      try { await telegramClient.disconnect(); } catch {}
+      loginTask = null;
+      await onStatus(state());
+      throw error;
+    }
+    if (loginStep === "error") throw new Error(lastError || "Telegram не разрешил вход.");
+    return state();
+  }
+
+  async function submitCode(value) {
+    const code = String(value || "").replace(/\s/g, "");
+    if (!/^\d{4,8}$/.test(code)) throw new Error("Введи код из Telegram.");
+    if (!currentCodeInput) throw new Error("Сейчас приложение не ожидает код Telegram.");
+    lastError = "";
+    setLoginStep("authorizing");
+    currentCodeInput.resolve(code);
+    return state();
+  }
+
+  async function submitPassword(value) {
+    const password = String(value || "");
+    if (!password) throw new Error("Введи пароль двухэтапной проверки Telegram.");
+    if (!currentPasswordInput) throw new Error("Сейчас приложение не ожидает пароль Telegram.");
+    lastError = "";
+    setLoginStep("authorizing");
+    currentPasswordInput.resolve(password);
+    return state();
+  }
+
+  async function submitEmail(value) {
+    const email = String(value || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Укажи корректный адрес электронной почты.");
+    if (!currentEmailInput) throw new Error("Сейчас приложение не ожидает адрес электронной почты.");
+    setLoginStep("authorizing");
+    currentEmailInput.resolve(email);
+    return state();
+  }
+
+  async function submitEmailCode(value) {
+    const code = String(value || "").trim();
+    if (!code) throw new Error("Введи код подтверждения электронной почты.");
+    if (!currentEmailCodeInput) throw new Error("Сейчас приложение не ожидает код электронной почты.");
+    setLoginStep("authorizing");
+    currentEmailCodeInput.resolve(code);
+    return state();
+  }
+
+  async function restore() {
+    if (!accountStore || typeof accountStore.load !== "function") return state();
+    let raw = null;
+    try {
+      raw = await accountStore.load();
+      if (!raw) return state();
+      const saved = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!saved?.apiId || !saved?.apiHash || !saved?.session) return state();
+      const libraries = await loadLibrary();
+      const built = await buildClient(saved, saved.session);
+      await built.telegramClient.connect();
+      if (!(await built.telegramClient.checkAuthorization())) {
+        throw new Error("Сохранённая Telegram-сессия больше не авторизована. Подключи аккаунт заново.");
+      }
+      await activateClient(built.telegramClient, built, saved);
+      return state();
+    } catch (error) {
+      lastError = error?.message || "Не удалось восстановить Telegram-сессию.";
+      await onStatus(state());
+      return state();
+    }
+  }
+
+  async function sendMessage(usernameValue, textValue) {
+    if (!client || !account) throw new Error("Сначала подключи обычный Telegram-аккаунт.");
+    const username = normalizeUsername(usernameValue);
+    const text = String(textValue || "").trim();
+    if (!text) throw new Error("Сообщение не может быть пустым.");
+    if (text.length > 4096) throw new Error("Сообщение Telegram не должно превышать 4096 символов.");
+    const sent = await client.sendMessage("@" + username, { message: text });
+    const createdAt = new Date().toISOString();
+    await onMessage({
+      direction: "outgoing",
+      supplierUsername: username,
+      messageId: Number(sent?.id) || null,
+      text,
+      replyMarkup: null,
+      createdAt
+    });
+    lastMessageAt = createdAt;
+    await persistSession();
+    return { messageId: Number(sent?.id) || null, supplierUsername: username, createdAt };
+  }
+
+  async function scanSupplier(usernameValue, commandValue = "/start") {
+    const username = normalizeUsername(usernameValue);
+    const command = String(commandValue || "/start").trim().slice(0, 4096) || "/start";
+    autoFollowCounts.set(username, 0);
+    await sendMessage(username, command);
+    return { supplierUsername: username, command, requestedAt: new Date().toISOString() };
+  }
+
+  async function disconnect() {
+    stopped = true;
+    const inputs = [currentCodeInput, currentPasswordInput, currentEmailInput, currentEmailCodeInput];
+    for (const input of inputs) {
+      try { input?.reject(new Error("Авторизация Telegram отменена.")); } catch {}
+    }
+    await detachEvents();
+    const oldClient = client;
+    client = null;
+    account = null;
+    loginTask = null;
+    currentCodeInput = currentPasswordInput = currentEmailInput = currentEmailCodeInput = null;
+    loginStep = "";
+    loginHint = "";
+    lastError = "";
+    lastMessageAt = null;
+    if (oldClient) {
+      try { await oldClient.disconnect(); } catch {}
+    }
+    if (accountStore && typeof accountStore.clear === "function") await accountStore.clear();
+    await onStatus(state());
+    stopped = false;
+    return state();
+  }
+
+  async function shutdown() {
+    stopped = true;
+    await detachEvents();
+    if (client) {
+      try { await persistSession(); } catch {}
+      try { await client.disconnect(); } catch {}
+    }
+    client = null;
+    account = null;
+  }
+
+  return {
+    beginLogin,
+    submitCode,
+    submitPassword,
+    submitEmail,
+    submitEmailCode,
+    restore,
+    sendMessage,
+    scanSupplier,
+    disconnect,
+    shutdown,
+    getStatus: state
+  };
+}
