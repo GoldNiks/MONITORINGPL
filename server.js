@@ -673,6 +673,12 @@ export async function startServer({
           if (error) reject(error);
           else resolve();
         });
+        // Closing the server stops new requests; terminate remaining keep-alive
+        // connections (for example the renderer's polling fetches) so shutdown
+        // cannot hang while waiting for the Electron window to exit.
+        if (typeof httpServer.closeAllConnections === "function") {
+          httpServer.closeAllConnections();
+        }
       });
     }
   };
