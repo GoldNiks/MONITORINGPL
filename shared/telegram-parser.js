@@ -1,10 +1,11 @@
-const PRICE_WITH_CURRENCY = /(?:([\d][\d\s.,\u00a0]*)\s*(?:₽|руб(?:\.|лей|ля)?|rub|rur)(?![a-z])|(?:₽|руб(?:\.|лей|ля)?|rub|rur)\s*([\d][\d\s.,\u00a0]*))/i;
+const PRICE_WITH_CURRENCY = /(?:([\d][\d\s.,\u00a0]*)\s*(?:₽|р\.?|руб(?:\.|лей|ля)?|rub|rur)(?![a-z])|(?:₽|р\.?|руб(?:\.|лей|ля)?|rub|rur)\s*([\d][\d\s.,\u00a0]*))/i;
 const PRICE_LABEL = /(?:цена|стоимость|price)\s*[:=]\s*([\d][\d\s.,]*)/i;
 const STOCK_NUMBER = /(?:остат(?:ок|ки)|в наличии|доступно|количество|stock|quantity|qty|шт\.?)\s*[:=–—-]?\s*([\d][\d\s.,]*)/i;
 const STOCK_BEFORE_UNIT = /([\d][\d\s.,]*)\s*(?:шт\.?|units?)/i;
 const NEGATIVE_STOCK = /(?:нет в наличии|не в наличии|отсутствует|закончился|закончились|sold\s*out|out\s*of\s*stock)/i;
 const POSITIVE_STOCK = /(?:в наличии|доступно|есть в наличии|in stock|available)/i;
-const CURRENCY_ONLY = /(?:₽|руб(?:\.|лей|ля)?|rub|rur)/i;
+const CURRENCY_ONLY = /(?:₽|р\.?|руб(?:\.|лей|ля)?|rub|rur)/i;
+const BALANCE_OR_ORDER = /(?:баланс|к оплате|итого|сумма заказа|оплатить|оплата|платёж|платеж|пополнить|заказать|заказ|купить|покупка|checkout|purchase|payment|pay|withdraw|balance)/i;
 
 function parseNumeric(value) {
   let text = String(value || "").replace(/[\s\u00a0]/g, "");
@@ -24,15 +25,33 @@ function cleanTitle(value) {
     .replace(/^\s*(?:[•·▪▫\-–—]|\d{1,3}[.)])\s*/, "")
     .replace(/(?:цена|стоимость|price)\s*[:=].*$/i, "")
     .replace(/(?:остат(?:ок|ки)|в наличии|доступно|количество|stock|quantity|qty)\s*[:=–—-]?.*$/i, "")
+    .replace(/(?:₽|р\.?|руб(?:\.|лей|ля)?|rub|rur)\s*$/i, "")
     .replace(/[|;,]\s*$/, "")
     .replace(/\s*[|;]\s*$/, "")
     .replace(/[\s:–—-]+$/, "")
     .trim();
 }
 
+function isMetaOrUnsafeTitle(value) {
+  const title = String(value || "").trim();
+  if (title.length < 2 || title.length > 180) return true;
+  if (BALANCE_OR_ORDER.test(title)) return true;
+  return /^(?:каталог|товары|прайс|цены|остатки|наличие|меню|помощь|раздел|категория|выберите товар|доступные товары|цена|стоимость|price|stock|quantity|qty|остаток|количество|в наличии|доступно)$/i.test(title);
+}
+
+function getStock(line) {
+  const stockMatch = line.match(STOCK_NUMBER) || line.match(STOCK_BEFORE_UNIT);
+  if (stockMatch) return parseNumeric(stockMatch[1]);
+  if (NEGATIVE_STOCK.test(line)) return 0;
+  if (POSITIVE_STOCK.test(line)) return 1;
+  return null;
+}
+
 /**
- * Conservative parser for common one-product-per-line supplier bot replies.
- * It only emits a row when a ruble price is explicit (or explicitly labelled).
+ * Parses common Telegram supplier formats:
+ * 1) "Product — 290 ₽ — остаток: 15"
+ * 2) "Product\nЦена: 290 ₽\nОстаток: 15 шт."
+ * Unknown formats are ignored instead of inventing prices or quantities.
  */
 export function parseSupplierCatalog(text) {
   const lines = String(text || "")
@@ -42,43 +61,79 @@ export function parseSupplierCatalog(text) {
     .filter(Boolean);
 
   const products = [];
-  const seen = new Set();
+  const byKey = new Map();
+  let pendingTitle = "";
+  let pendingStock = null;
+  let activeProduct = null;
+
+  const saveProduct = (title, price, stock, rawLine) => {
+    const normalizedTitle = title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (!normalizedTitle) return null;
+    let product = byKey.get(normalizedTitle);
+    if (!product) {
+      product = { title, price, stock, rawLine };
+      byKey.set(normalizedTitle, product);
+      products.push(product);
+    } else {
+      product.price = price;
+      if (stock !== null) product.stock = stock;
+      product.rawLine = rawLine;
+    }
+    return product;
+  };
 
   for (const rawLine of lines) {
     if (rawLine.length > 500) continue;
+
     const priceMatch = rawLine.match(PRICE_WITH_CURRENCY);
     const labelledPrice = rawLine.match(PRICE_LABEL);
-    if (!priceMatch && !(labelledPrice && CURRENCY_ONLY.test(rawLine))) continue;
+    const hasExplicitCurrency = CURRENCY_ONLY.test(rawLine);
+    const priceText = priceMatch
+      ? (priceMatch[1] || priceMatch[2])
+      : labelledPrice && hasExplicitCurrency
+        ? labelledPrice[1]
+        : null;
 
-    const priceText = priceMatch ? (priceMatch[1] || priceMatch[2]) : labelledPrice[1];
-    const price = parseNumeric(priceText);
-    if (price === null) continue;
-
-    const stockMatch = rawLine.match(STOCK_NUMBER) || rawLine.match(STOCK_BEFORE_UNIT);
-    let stock = stockMatch ? parseNumeric(stockMatch[1]) : null;
-    if (NEGATIVE_STOCK.test(rawLine)) stock = 0;
-    else if (stock === null && POSITIVE_STOCK.test(rawLine)) stock = 1;
-
-    let titleSource = rawLine;
-    if (priceMatch) {
-      const matchIndex = rawLine.search(PRICE_WITH_CURRENCY);
-      if (matchIndex >= 0) titleSource = rawLine.slice(0, matchIndex);
-    } else {
-      titleSource = rawLine.slice(0, rawLine.search(PRICE_LABEL));
+    if (priceText !== null) {
+      const price = parseNumeric(priceText);
+      if (price === null) continue;
+      const priceIndex = priceMatch ? rawLine.search(PRICE_WITH_CURRENCY) : rawLine.search(PRICE_LABEL);
+      const prefix = priceIndex >= 0 ? rawLine.slice(0, priceIndex) : "";
+      const candidateTitle = cleanTitle(prefix);
+      const title = !isMetaOrUnsafeTitle(candidateTitle)
+        ? candidateTitle
+        : pendingTitle;
+      if (isMetaOrUnsafeTitle(title)) {
+        pendingTitle = "";
+        continue;
+      }
+      const stock = getStock(rawLine) ?? pendingStock;
+      activeProduct = saveProduct(title, price, stock, rawLine);
+      pendingTitle = "";
+      pendingStock = null;
+      continue;
     }
 
-    const title = cleanTitle(titleSource)
-      .replace(/(?:₽|руб(?:\.|лей|ля)?|rub|rur)\s*$/i, "")
-      .replace(/\s*[—–-]\s*$/, "")
-      .trim();
-    if (title.length < 2 || title.length > 180) continue;
-    if (/^(каталог|товары|прайс|цены|остатки|наличие|меню|баланс|помощь)$/i.test(title)) continue;
-    if (/(?:баланс|оплатить|оплата|пополнить|заказ на|payment|checkout)/i.test(title)) continue;
+    const stock = getStock(rawLine);
+    if (stock !== null) {
+      if (activeProduct) {
+        activeProduct.stock = stock;
+        activeProduct.rawLine += " | " + rawLine;
+      } else {
+        pendingStock = stock;
+      }
+      continue;
+    }
 
-    const key = title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    products.push({ title, price, stock, rawLine });
+    if (BALANCE_OR_ORDER.test(rawLine)) continue;
+    if (/^(?:каталог|товары|прайс|цены|остатки|наличие|меню|помощь|раздел|категория)\b?/i.test(rawLine)) continue;
+    if (/(?:цена|стоимость|price|stock|quantity|qty)\s*[:=]/i.test(rawLine)) continue;
+
+    const candidateTitle = cleanTitle(rawLine);
+    if (isMetaOrUnsafeTitle(candidateTitle)) continue;
+    pendingTitle = candidateTitle;
+    pendingStock = null;
+    activeProduct = null;
   }
 
   return products.slice(0, 250);
