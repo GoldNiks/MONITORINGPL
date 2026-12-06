@@ -204,7 +204,8 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
 
   const clickTelegramButton = async (message, rowIndex, buttonIndex, button) => {
     const key = [message.id, rowIndex, buttonIndex].join(":");
-    const risky = /(?:купить|покуп|заказ|оплат|плат[её]ж|пополн|баланс|активир|checkout|purchase|payment|pay|buy|order|withdraw)/i.test(button.text || "");
+    const navigationOnly = /^(?:📦\\s*)?(?:каталог|товары|ассортимент|категории|цены|прайс|остатки|наличие|назад|главное меню|помощь|products?|catalog|categories|prices?|stock|availability|back|main menu|help)$/i.test(String(button.text || "").trim());
+    const risky = !navigationOnly;
     if (risky && !window.confirm(
       "Поставщик предлагает действие «" + button.text + "». Оно может оформить заказ, открыть оплату или изменить баланс. Продолжить вручную?"
     )) return;
