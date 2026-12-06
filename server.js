@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { validateDatabase } from "./shared/database-schema.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,41 +20,6 @@ const initialDatabase = {
   offers: [],
   purchases: []
 };
-
-function validateDatabase(value) {
-  if (!value || typeof value !== "object") return "Database body is required";
-  if (!Array.isArray(value.suppliers) || !Array.isArray(value.offers) || !Array.isArray(value.purchases)) {
-    return "suppliers, offers and purchases must be arrays";
-  }
-  if (value.suppliers.length > 1000 || value.offers.length > 100000 || value.purchases.length > 100000) {
-    return "Database exceeds allowed record limits";
-  }
-
-  const supplierIds = new Set(value.suppliers.map((item) => item?.id));
-  for (const supplier of value.suppliers) {
-    if (!supplier || typeof supplier.id !== "string" || typeof supplier.name !== "string" || typeof supplier.username !== "string") {
-      return "Every supplier must have string id, name and username";
-    }
-  }
-  for (const offer of value.offers) {
-    if (!offer || typeof offer.id !== "string" || typeof offer.title !== "string" || !supplierIds.has(offer.supplierId)) {
-      return "Every offer must have an id, title and existing supplier";
-    }
-    if (!Number.isFinite(Number(offer.price)) || Number(offer.price) < 0 || !Number.isFinite(Number(offer.stock)) || Number(offer.stock) < 0) {
-      return "Offer price and stock must be non-negative numbers";
-    }
-  }
-  for (const purchase of value.purchases) {
-    if (!purchase || typeof purchase.id !== "string" || typeof purchase.title !== "string") {
-      return "Every purchase must have an id and title";
-    }
-  }
-
-  if (Buffer.byteLength(JSON.stringify(value), "utf8") > 8 * 1024 * 1024) {
-    return "Database payload is too large";
-  }
-  return null;
-}
 
 export async function startServer({
   host = "127.0.0.1",
