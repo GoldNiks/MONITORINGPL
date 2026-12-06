@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, dialog } = require("electron");
+const { app, BrowserWindow, shell, dialog, safeStorage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 
@@ -210,6 +210,13 @@ async function runUiFunctionalSmoke(window) {
     }
     if (!fractionalStockSaved) throw new Error("Fractional stock edit was not persisted to SQLite.");
 
+    const integrationsButton = [...document.querySelectorAll(".top-actions button")].find((button) => button.innerText.includes("Ключи"));
+    if (!integrationsButton) throw new Error("Telegram integrations button is missing.");
+    integrationsButton.click();
+    await pause(150);
+    const telegramPanelMounted = Boolean(document.querySelector(".telegram-panel .telegram-connect-card") && document.querySelector(".telegram-panel .telegram-chat-card"));
+    if (!telegramPanelMounted) throw new Error("Telegram connection and message panel did not mount.");
+
     return {
       supplierCreated: true,
       offerCreated: true,
@@ -217,6 +224,7 @@ async function runUiFunctionalSmoke(window) {
       stockBelowMinimumHidden: true,
       filteredGroupCounter: true,
       fractionalStockEditable: true,
+      telegramPanelMounted,
       localRequestCreated: true,
       total: purchase.total,
       stockUnchanged: offer.stock,
@@ -306,13 +314,31 @@ if (!gotSingleInstanceLock) {
       const userDataDirectory = path.join(app.getPath("userData"), "data");
       fs.mkdirSync(userDataDirectory, { recursive: true });
       const databaseFile = path.join(userDataDirectory, "supplier-hub.sqlite");
+      const telegramSecretsDirectory = path.join(userDataDirectory, "secrets");
+      const telegramTokenFile = path.join(telegramSecretsDirectory, "telegram-bot-token.bin");
+      const telegramTokenStore = {
+        load: () => {
+          if (!fs.existsSync(telegramTokenFile)) return null;
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram.");
+          return safeStorage.decryptString(fs.readFileSync(telegramTokenFile));
+        },
+        save: (value) => {
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram.");
+          fs.mkdirSync(telegramSecretsDirectory, { recursive: true });
+          fs.writeFileSync(telegramTokenFile, safeStorage.encryptString(value));
+        },
+        clear: () => {
+          fs.rmSync(telegramTokenFile, { force: true });
+        }
+      };
 
       const { startServer } = await import("../server.js");
       apiServer = await startServer({
         host: "127.0.0.1",
         port: app.isPackaged ? PACKAGED_API_PORT : 3001,
         databaseFile,
-        serveStatic: app.isPackaged
+        serveStatic: app.isPackaged,
+        telegramTokenStore
       });
       log("Local API started", { host: apiServer.host, port: apiServer.port });
 

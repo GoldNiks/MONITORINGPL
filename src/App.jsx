@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
+import TelegramPanel from "./TelegramPanel.jsx";
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Download,
   ExternalLink, FileJson, Filter, KeyRound, Layers3, MoreHorizontal,
@@ -526,11 +527,10 @@ export default function App() {
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
 
-    {modal === "keys" && <Modal title="API и подключения" note="Состояние интеграций приложения." onClose={() => setModal("")}>
-      <div className="integration"><Bot size={18} /><div><b>Telegram-поставщики</b><small>Магазины хранятся в SQLite. Автоопрос включается после настройки API конкретного поставщика.</small><em>Не подключено</em></div></div>
-      <div className="integration"><KeyRound size={18} /><div><b>Покупка по API</b><small>Флажки API пока справочные. Реальное оформление заказа требует Partner API поставщика.</small><em>Не подключено</em></div></div>
-      <div className="form-note"><AlertCircle size={13} /> API-ключи пока не добавляй: для их безопасного хранения нужно подключить секреты к серверу.</div>
-      <div className="form-actions"><button onClick={() => setModal("")}>Понятно</button></div>
+    {modal === "keys" && <Modal title="API и подключения" note="Подключение и текстовый мониторинг Telegram-поставщиков." onClose={() => setModal("")} wide>
+      <TelegramPanel suppliers={db.suppliers} onToast={toastMsg} />
+      <div className="form-note" style={{ marginTop: 10 }}><AlertCircle size={13} /> Реальное оформление закупки, обновление каталога и остатка требуют протокола или Partner API поставщика. Кнопка создания заявки в каталоге пока не списывает деньги.</div>
+      <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
 
     {modal === "filters" && <Modal title="Фильтры" note="Настрой выдачу предложений." onClose={() => setModal("")}>

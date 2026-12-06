@@ -7,6 +7,7 @@ import path from "node:path";
 import net from "node:net";
 import Database from "better-sqlite3";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
+import { startServer as startTelegramServer } from "../server.js";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-hub-test-"));
 const databaseFile = path.join(tempDir, "test.sqlite");
@@ -217,7 +218,101 @@ try {
   const repaired = await getDatabase(port);
   assert.deepEqual(repaired.database, changed, "Repaired SQLite state must equal the imported backup");
 
-  console.log("PASS: SQLite persistence, validation, legacy migration, Host guard, and damaged-database recovery.");
+  // Exercise the real Telegram integration routes with a deterministic fake Bot API.
+  let savedTelegramToken = null;
+  let deliveredUpdates = [{
+    update_id: 501,
+    message: {
+      message_id: 31,
+      date: Math.floor(Date.now() / 1000),
+      chat: { id: 7001, type: "private" },
+      from: { id: 8001, is_bot: true, username: "sandromania_bot" },
+      text: "Каталог поставщика доступен"
+    }
+  }];
+  const telegramFetch = async (url, options = {}) => {
+    const method = String(url).split("/").pop();
+    const body = JSON.parse(options.body || "{}");
+    const result = method === "getMe"
+      ? { id: 9001, is_bot: true, first_name: "AI Shop Hub", username: "ai_shop_hub_test_bot" }
+      : method === "sendMessage"
+        ? { message_id: 41, date: Math.floor(Date.now() / 1000), chat: { id: 8001, type: "private" }, text: body.text }
+        : method === "getUpdates"
+          ? deliveredUpdates.splice(0)
+          : null;
+    if (method === "sendMessage" && body.chat_id === "@blocked_bot") {
+      return { ok: false, status: 403, json: async () => ({ ok: false, error_code: 403, description: "Forbidden: bot-to-bot communication is disabled" }) };
+    }
+    if (!result && method !== "getUpdates") {
+      return { ok: false, status: 400, json: async () => ({ ok: false, error_code: 400, description: "Unsupported test method" }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
+  };
+  const telegramServer = await startTelegramServer({
+    host: "127.0.0.1",
+    port: 0,
+    databaseFile: path.join(tempDir, "telegram.sqlite"),
+    serveStatic: false,
+    telegramTokenStore: {
+      load: async () => savedTelegramToken,
+      save: async (value) => { savedTelegramToken = value; },
+      clear: async () => { savedTelegramToken = null; }
+    },
+    telegramFetch,
+    telegramPollTimeoutSeconds: 0,
+    telegramPollRetryDelayMs: 5
+  });
+  try {
+    const telegramBase = "http://" + telegramServer.host + ":" + telegramServer.port;
+    const initialTelegramStatus = await (await fetch(telegramBase + "/api/telegram/status")).json();
+    assert.equal(initialTelegramStatus.status.connected, false, "Telegram must start disconnected without a stored token");
+
+    const connectedTelegram = await fetch(telegramBase + "/api/telegram/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ_1234567890" })
+    });
+    assert.equal(connectedTelegram.status, 200, "A valid test token must connect");
+    const connectedPayload = await connectedTelegram.json();
+    assert.equal(connectedPayload.status.botUsername, "ai_shop_hub_test_bot");
+    assert.equal(savedTelegramToken, "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ_1234567890", "Token must be passed to the secure storage adapter");
+    assert.ok(!JSON.stringify(connectedPayload).includes(savedTelegramToken), "API responses must never expose the bot token");
+
+    const sentTelegram = await fetch(telegramBase + "/api/telegram/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "sandromania_bot", text: "/start" })
+    });
+    assert.equal(sentTelegram.status, 200, "Sending a text command to a supplier must use Telegram sendMessage");
+
+    const blockedTelegram = await fetch(telegramBase + "/api/telegram/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "blocked_bot", text: "/start" })
+    });
+    assert.equal(blockedTelegram.status, 400, "A bot-to-bot permission error must be shown instead of being hidden");
+    assert.match((await blockedTelegram.json()).error, /bot-to-bot communication is disabled/i);
+
+    let receivedTelegramMessages = [];
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const response = await fetch(telegramBase + "/api/telegram/messages?username=sandromania_bot");
+      receivedTelegramMessages = (await response.json()).messages;
+      if (receivedTelegramMessages.some((message) => message.direction === "incoming")) break;
+      await delay(20);
+    }
+    assert.ok(receivedTelegramMessages.some((message) => message.direction === "outgoing" && message.text === "/start"), "Outgoing supplier commands must be recorded");
+    assert.ok(receivedTelegramMessages.some((message) => message.direction === "incoming" && message.text === "Каталог поставщика доступен"), "Bot replies must be polled and stored");
+
+    const disconnectedTelegram = await fetch(telegramBase + "/api/telegram/disconnect", { method: "POST" });
+    assert.equal(disconnectedTelegram.status, 200, "Telegram disconnect route must succeed");
+    assert.equal(savedTelegramToken, null, "Disconnect must clear the encrypted-token storage adapter");
+    const finalTelegramStatus = await (await fetch(telegramBase + "/api/telegram/status")).json();
+    assert.equal(finalTelegramStatus.status.connected, false, "Disconnected status must not retain an active token");
+  } finally {
+    await telegramServer.close();
+  }
+
+  console.log("PASS: SQLite, validation, recovery, Telegram token storage, bot messaging, polling and permission errors.");
 } finally {
   await stopServer(child);
   fs.rmSync(tempDir, { recursive: true, force: true });
