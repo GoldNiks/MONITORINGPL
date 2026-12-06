@@ -193,7 +193,7 @@ export function createTelegramUserConnector({
       try {
         const buttonType = String(button.className || button.constructor?.name || "");
         if (!button.data && !/^KeyboardButton$/.test(buttonType)) continue;
-        await runTelegramAction(async () => {
+        const actionResult = await runTelegramAction(async () => {
           if (button.data) {
             const peer = await client.getInputEntity("@" + username);
             return client.invoke(new Api.messages.GetBotCallbackAnswer({
@@ -204,6 +204,16 @@ export function createTelegramUserConnector({
           }
           return client.sendMessage("@" + username, { message: String(button.text).trim() });
         });
+        const actionAt = new Date().toISOString();
+        await onMessage({
+          direction: "outgoing",
+          supplierUsername: username,
+          messageId: Number(actionResult?.id) || null,
+          text: String(button.text).trim(),
+          replyMarkup: null,
+          createdAt: actionAt
+        });
+        lastMessageAt = actionAt;
         autoFollowCounts.set(username, (autoFollowCounts.get(username) || 0) + 1);
       } catch (error) {
         lastError = error?.message || "Не удалось открыть раздел каталога поставщика.";
