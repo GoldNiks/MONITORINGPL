@@ -72,6 +72,7 @@ export function parseSupplierCatalog(text) {
       .trim();
     if (title.length < 2 || title.length > 180) continue;
     if (/^(каталог|товары|прайс|цены|остатки|наличие|меню|баланс|помощь)$/i.test(title)) continue;
+    if (/(?:баланс|оплатить|оплата|пополнить|заказ на|payment|checkout)/i.test(title)) continue;
 
     const key = title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     if (!key || seen.has(key)) continue;
