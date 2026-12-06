@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { validateDatabase } from "../shared/database-schema.js";
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Download,
   ExternalLink, FileJson, Filter, KeyRound, Layers3, MoreHorizontal,
@@ -24,16 +25,20 @@ const SAMPLE = {
   purchases: []
 };
 
-function loadDb() {
+function readLocalBackup() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return SAMPLE;
+    if (!raw) return { database: SAMPLE, pending: false };
     const value = JSON.parse(raw);
-    if (!Array.isArray(value.suppliers) || !Array.isArray(value.offers) || !Array.isArray(value.purchases)) throw new Error("bad local data");
-    return value;
+    const backup = value?.format === "AI_SHOP_HUB_LOCAL_BACKUP_V2"
+      ? { database: value.database, pending: value.pending === true, revision: value.revision }
+      : { database: value, pending: false };
+    const validationError = validateDatabase(backup.database);
+    if (validationError) throw new Error(validationError);
+    return backup;
   } catch (error) {
-    console.error("Could not read local catalog", error);
-    return SAMPLE;
+    console.error("Could not read local catalog backup", error);
+    return { database: SAMPLE, pending: false };
   }
 }
 
@@ -53,7 +58,8 @@ function Field({ label, children }) {
 }
 
 export default function App() {
-  const [db, setDb] = useState(loadDb);
+  const [localBackup] = useState(readLocalBackup);
+  const [db, setDb] = useState(() => localBackup.database);
   const [saved, setSaved] = useState(false);
   const [databaseReady, setDatabaseReady] = useState(false);
   const [databaseMode, setDatabaseMode] = useState("Подключаем базу данных");
@@ -74,6 +80,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState({});
   const fileRef = useRef(null);
   const searchRef = useRef(null);
+  const saveQueueRef = useRef(Promise.resolve());
 
   useEffect(() => {
     let active = true;
@@ -83,9 +90,13 @@ export default function App() {
         return response.json();
       })
       .then((payload) => {
-        if (active && payload.database) {
-          setDb(payload.database);
-          setDatabaseMode("SQLite");
+        const validationError = validateDatabase(payload.database);
+        if (validationError) throw new Error("Сохранённая база повреждена: " + validationError);
+        if (active) {
+          // A pending local snapshot means the previous save did not receive confirmation.
+          // Restore it instead of silently overwriting it with an older SQLite snapshot.
+          setDb(localBackup.pending ? localBackup.database : payload.database);
+          setDatabaseMode(localBackup.pending ? "Восстановление локальной копии" : "SQLite");
         }
       })
       .catch((error) => {
@@ -100,34 +111,63 @@ export default function App() {
 
   useEffect(() => {
     if (!databaseReady) return;
+    setSaved(false);
+    setDatabaseMode("Сохранение...");
+    const revision = crypto.randomUUID();
+    const backup = {
+      format: "AI_SHOP_HUB_LOCAL_BACKUP_V2",
+      revision,
+      pending: true,
+      savedAt: new Date().toISOString(),
+      database: db
+    };
+
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
     } catch (error) {
       console.error("Browser backup failed", error);
     }
 
     let active = true;
     const timer = window.setTimeout(() => {
-      fetch("/api/database", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ database: db })
-      })
-        .then((response) => {
-          if (!response.ok) throw new Error("SQLite save failed");
-          return response.json();
-        })
-        .then(() => {
-          if (active) {
-            setSaved(true);
-            setDatabaseMode("SQLite");
+      // Serialize writes so an older snapshot cannot finish after and overwrite a newer one.
+      const task = saveQueueRef.current.catch(() => {}).then(async () => {
+        const response = await fetch("/api/database", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ database: db })
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          throw new Error(body?.error || "SQLite save failed");
+        }
+        return response.json();
+      });
+      saveQueueRef.current = task.catch(() => {});
+
+      task
+        .then((payload) => {
+          if (!active) return;
+          try {
+            const current = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+            if (current?.revision === revision) {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                ...current,
+                pending: false,
+                syncedAt: payload.updatedAt || new Date().toISOString()
+              }));
+            }
+          } catch (error) {
+            console.error("Could not mark local backup as synchronized", error);
           }
+          setSaved(true);
+          setDatabaseMode("SQLite");
         })
         .catch((error) => {
           console.error("SQLite backend save failed:", error);
           if (active) {
             setSaved(false);
-            setDatabaseMode("Резерв браузера");
+            setDatabaseMode("Резерв браузера · ожидает синхронизации");
           }
         });
     }, 120);
@@ -211,8 +251,11 @@ export default function App() {
     const username = supplierForm.username.trim().replace(/^@/, "");
     if (!name || !username) return toastMsg("Заполни название и Telegram username.");
     if (!/^[a-zA-Z0-9_]{5,32}$/.test(username)) return toastMsg("Telegram username должен содержать 5–32 символа: латиница, цифры и _.");
+    const balance = Number(supplierForm.balance);
+    if (!Number.isFinite(balance) || balance < 0) return toastMsg("Баланс должен быть неотрицательным числом.");
     const id = editId || "shop-" + crypto.randomUUID();
-    const item = { id, name, username, balance: Number(supplierForm.balance) || 0, apiEnabled: Boolean(supplierForm.apiEnabled) };
+    const existing = editId ? db.suppliers.find((supplier) => supplier.id === editId) : null;
+    const item = { ...existing, id, name, username, balance, apiEnabled: Boolean(supplierForm.apiEnabled) };
     setDb((d) => ({ ...d, sampleData: false, suppliers: editId ? d.suppliers.map((s) => s.id === editId ? item : s) : [...d.suppliers, item] }));
     setActiveSupplier(id); setModal(""); setEditId(null);
     toastMsg("Площадка сохранена в базе данных.");
@@ -252,11 +295,15 @@ export default function App() {
     e.preventDefault();
     const price = Number(String(offerForm.price).replace(",", "."));
     const stock = Number(offerForm.stock);
+    const minOrder = Number(offerForm.minOrder);
+    const maxOrder = Number(offerForm.maxOrder);
     if (!offerForm.title.trim()) return toastMsg("Укажи название товара.");
-    if (!Number.isFinite(price) || price < 0 || !Number.isFinite(stock) || stock < 0) return toastMsg("Проверь цену и остаток.");
+    if (!Number.isFinite(price) || price < 0 || !Number.isSafeInteger(stock) || stock < 0) return toastMsg("Цена должна быть неотрицательной, а остаток — целым числом.");
+    if (!Number.isSafeInteger(minOrder) || minOrder < 1 || !Number.isSafeInteger(maxOrder) || maxOrder < minOrder) return toastMsg("Проверь минимальный и максимальный размер заказа.");
     if (!suppliersById.has(offerForm.supplierId)) return toastMsg("Выбери поставщика.");
     const id = editId || "item-" + crypto.randomUUID();
-    const item = { ...offerForm, id, title: offerForm.title.trim(), subtitle: offerForm.subtitle.trim(), price, stock, minOrder: Math.max(1, Number(offerForm.minOrder) || 1), maxOrder: Math.max(1, Number(offerForm.maxOrder) || 100), description: offerForm.description.trim(), apiAvailable: Boolean(offerForm.apiAvailable) };
+    const existing = editId ? db.offers.find((offer) => offer.id === editId) : null;
+    const item = { ...existing, ...offerForm, id, title: offerForm.title.trim(), subtitle: offerForm.subtitle.trim(), price, stock, minOrder, maxOrder, description: offerForm.description.trim(), apiAvailable: Boolean(offerForm.apiAvailable) };
     setDb((d) => ({ ...d, sampleData: false, offers: editId ? d.offers.map((o) => o.id === editId ? item : o) : [...d.offers, item] }));
     setActiveId(id); setActiveSupplier("all"); setActiveCategory("Все"); setModal(""); setEditId(null);
     toastMsg("Предложение сохранено.");
@@ -273,12 +320,20 @@ export default function App() {
   const makePurchase = (e) => {
     e.preventDefault();
     if (!chosen || !chosenSupplier) return;
-    const qty = Math.floor(Number(quantity));
-    if (!Number.isFinite(qty) || qty < 1 || qty > Number(chosen.stock)) return toastMsg("Количество должно быть от 1 до остатка.");
+    const qty = Number(quantity);
+    const minOrder = Number(chosen.minOrder || 1);
+    const maxOrder = Number(chosen.maxOrder || 100);
+    const stock = Number(chosen.stock);
+    if (!Number.isSafeInteger(qty) || qty < minOrder || qty > maxOrder || qty > stock) {
+      return toastMsg("Количество должно быть целым числом от " + minOrder + " до " + Math.min(maxOrder, stock) + ".");
+    }
+    const unitPrice = Number(chosen.price);
+    const total = qty * unitPrice;
+    if (!Number.isFinite(total)) return toastMsg("Не удалось рассчитать сумму заявки.");
     const order = {
-      id: "REQ-" + Date.now().toString().slice(-7), offerId: chosen.id, title: chosen.title,
+      id: "REQ-" + crypto.randomUUID(), offerId: chosen.id, title: chosen.title,
       supplier: chosenSupplier.name, username: chosenSupplier.username, quantity: qty,
-      unitPrice: Number(chosen.price), total: qty * Number(chosen.price), memo,
+      unitPrice, total, memo,
       status: "Локальная заявка · не отправлена", createdAt: new Date().toISOString()
     };
     setDb((d) => ({ ...d, purchases: [order, ...d.purchases] }));
@@ -288,19 +343,21 @@ export default function App() {
   const exportData = () => {
     const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), ...db }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "supplier-hub-backup.json"; a.click(); URL.revokeObjectURL(url);
+    const a = document.createElement("a"); a.href = url; a.download = "supplier-hub-backup.json"; document.body.appendChild(a); a.click(); a.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     toastMsg("Резервная копия выгружена.");
   };
 
   const importData = async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     try {
+      if (file.size > 8 * 1024 * 1024) throw new Error("Файл резервной копии больше 8 МБ.");
       const raw = JSON.parse(await file.text());
-      const next = raw.database || raw;
-      if (!Array.isArray(next.suppliers) || !Array.isArray(next.offers) || !Array.isArray(next.purchases)) throw new Error("Неверный формат файла.");
+      const next = raw?.database || raw;
+      const validationError = validateDatabase(next);
+      if (validationError) throw new Error(validationError);
       setDb({ sampleData: false, suppliers: next.suppliers, offers: next.offers, purchases: next.purchases });
       setActiveId(next.offers[0]?.id || null); setActiveSupplier("all"); setActiveCategory("Все");
-      toastMsg("Резервная копия импортирована.");
+      toastMsg("Резервная копия проверена. Сохраняем её в SQLite...");
     } catch (error) { toastMsg(error.message || "Не удалось импортировать файл."); }
     finally { e.target.value = ""; }
   };
@@ -385,7 +442,7 @@ export default function App() {
           <div className="balance-line"><span>Баланс в магазине</span><strong>{money(chosenSupplier.balance || 0)}</strong></div>
           <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Покупка по API: {chosen.apiAvailable && chosenSupplier.apiEnabled ? "Заявлена" : "Не подтверждена"}</li></ul></div></div>
           <div className="detail-bottom">
-            <button className="buy-button" disabled={Number(chosen.stock) < 1} onClick={() => { setQuantity(String(chosen.minOrder || 1)); setMemo(""); setModal("purchase"); }}><ShoppingCart size={14} /> Купить через API</button>
+            <button className="buy-button" disabled={Number(chosen.stock) < 1} onClick={() => { setQuantity(String(chosen.minOrder || 1)); setMemo(""); setModal("purchase"); }}><ShoppingCart size={14} /> Создать заявку</button>
             <button className="telegram-button" onClick={() => window.open("https://t.me/" + chosenSupplier.username.replace(/^@/, ""), "_blank", "noopener,noreferrer")}><ExternalLink size={13} /> Открыть в Telegram</button>
             <div className="detail-actions"><button onClick={() => openOffer(chosen)}><Pencil size={12} /> Изменить</button><button onClick={() => deleteOffer(chosen)}><Trash2 size={12} /> Удалить</button></div>
             <small className="caveat">Покупка пока создаёт локальную заявку. Реальная отправка боту и оплата не подключены.</small>
@@ -425,7 +482,7 @@ export default function App() {
     {modal === "purchase" && chosen && chosenSupplier && <Modal title="Покупка товара" note="Создание локальной заявки, без отправки и списания денег." onClose={() => setModal("")}>
       <form className="form" onSubmit={makePurchase}>
         <div className="purchase-product"><strong>{chosen.title}</strong><small>{chosenSupplier.name} · {money(chosen.price)} за штуку</small></div>
-        <Field label="Количество"><input autoFocus type="number" min="1" max={chosen.stock} value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
+        <Field label="Количество"><input autoFocus type="number" min={chosen.minOrder || 1} max={Math.min(Number(chosen.maxOrder || 100), Number(chosen.stock))} step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
         <Field label="Комментарий"><textarea rows="2" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
         <div className="purchase-total"><span>Итого</span><strong>{money((Number(quantity) || 0) * Number(chosen.price))}</strong></div>
         <div className="form-note"><AlertCircle size={13} /> Заявка попадёт в историю «Чеки». Для реальной покупки нужна интеграция API этого магазина.</div>
