@@ -36,6 +36,9 @@ assert.deepEqual(multi.map((row) => row.stock), [8, 12, 1]);
 assert.equal(parseSupplierCatalog("Подписка без цены").length, 0);
 assert.equal(parseSupplierCatalog("ChatGPT Plus — 5 USD — stock: 10").length, 0);
 assert.equal(parseSupplierCatalog("Оплатить заказ на 500 ₽").length, 0);
+assert.equal(parseSupplierCatalog("Claude Pro\nБаланс: 5000 ₽").length, 0, "A supplier account balance must not be assigned to the preceding product");
+const titledDescription = parseSupplierCatalog("ChatGPT Plus\nДоступ на 30 дней\nЦена: 250 ₽");
+assert.equal(titledDescription[0]?.title, "ChatGPT Plus", "Product descriptions must not overwrite the pending product title");
 assert.equal(parseSupplierCatalog("ChatGPT Plus — 290 ₽\nChatGPT Plus — 290 ₽").length, 1, "Duplicate product lines must be collapsed");
 
 const multiLineBlocks = parseSupplierCatalog([
