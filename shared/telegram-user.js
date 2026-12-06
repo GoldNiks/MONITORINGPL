@@ -112,7 +112,7 @@ export function createTelegramUserConnector({
       TelegramClient: clientModule.TelegramClient,
       StringSession: sessionModule.StringSession,
       NewMessage: eventModule.NewMessage,
-      MessageEdited: eventModule.MessageEdited,
+      EditedMessage: eventModule.EditedMessage,
       Api: tlModule.Api
     };
   }
@@ -217,7 +217,7 @@ export function createTelegramUserConnector({
   async function attachEvents(NewMessage, Api) {
     await detachEvents();
     eventBuilder = new NewMessage({ incoming: true });
-    editEventBuilder = new MessageEdited({ incoming: true });
+    editEventBuilder = new EditedMessage({ incoming: true });
     eventHandler = async (event) => {
       try {
         const message = event?.message;
