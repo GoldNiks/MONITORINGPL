@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
+import { mergeDatabaseSnapshots } from "../shared/database-merge.js";
 import TelegramPanel from "./TelegramPanel.jsx";
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Download,
@@ -46,70 +47,6 @@ function readLocalBackup() {
 
 const money = (v) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(v) || 0) + " ₽";
 const hasPurchasableStock = (offer) => Number(offer.stock) >= Number(offer.minOrder || 1);
-
-function sameValue(left, right) {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function mergeRecord(base = {}, local = {}, remote = {}) {
-  const merged = {};
-  const keys = new Set([
-    ...Object.keys(base || {}),
-    ...Object.keys(local || {}),
-    ...Object.keys(remote || {})
-  ]);
-  for (const key of keys) {
-    const localChanged = !sameValue(local?.[key], base?.[key]);
-    const source = localChanged ? local : remote;
-    if (source && Object.prototype.hasOwnProperty.call(source, key)) {
-      merged[key] = source[key];
-    }
-  }
-  return merged;
-}
-
-function mergeEntityArray(baseRows = [], localRows = [], remoteRows = []) {
-  const baseById = new Map(baseRows.map((row) => [row.id, row]));
-  const localById = new Map(localRows.map((row) => [row.id, row]));
-  const remoteById = new Map(remoteRows.map((row) => [row.id, row]));
-  const ids = [...new Set([...localRows.map((row) => row.id), ...remoteRows.map((row) => row.id)])];
-  const merged = [];
-
-  for (const id of ids) {
-    const base = baseById.get(id);
-    const local = localById.get(id);
-    const remote = remoteById.get(id);
-
-    if (!base) {
-      if (local && remote) merged.push({ ...remote, ...local });
-      else if (local || remote) merged.push(local || remote);
-      continue;
-    }
-
-    if (!local) continue;
-    if (!remote) {
-      if (!sameValue(local, base)) merged.push(local);
-      continue;
-    }
-    merged.push(mergeRecord(base, local, remote));
-  }
-  return merged;
-}
-
-function mergeDatabaseSnapshots(baseValue, localValue, remoteValue) {
-  const base = baseValue || remoteValue || {};
-  const local = localValue || remoteValue || {};
-  const remote = remoteValue || baseValue || {};
-  const merged = mergeRecord(base, local, remote);
-  for (const key of ["suppliers", "offers", "purchases"]) {
-    merged[key] = mergeEntityArray(
-      Array.isArray(base[key]) ? base[key] : [],
-      Array.isArray(local[key]) ? local[key] : [],
-      Array.isArray(remote[key]) ? remote[key] : []
-    );
-  }
-  return normalizeLegacyDatabase(merged);
-}
 
 function Modal({ title, note, onClose, children, wide = false }) {
   return <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
