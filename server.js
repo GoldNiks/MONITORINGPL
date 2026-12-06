@@ -179,7 +179,7 @@ export async function startServer({
         existing.price = parsed.price;
         if (parsed.stock !== null) existing.stock = parsed.stock;
         existing.telegramUpdatedAt = timestamp;
-        existing.stockStatus = parsed.stock === null ? (existing.stockStatus || "not_in_reply") : "verified";
+        existing.stockStatus = parsed.stock === null ? "price_only" : "verified";
         existing.description = "Последний ответ Telegram: " + parsed.rawLine;
       } else {
         database.offers.push({
