@@ -376,7 +376,26 @@ export default function App() {
     if (!suppliersById.has(offerForm.supplierId)) return toastMsg("Выбери поставщика.");
     const id = editId || "item-" + crypto.randomUUID();
     const existing = editId ? db.offers.find((offer) => offer.id === editId) : null;
-    const item = { ...existing, ...offerForm, id, title: offerForm.title.trim(), subtitle: offerForm.subtitle.trim(), price, stock, minOrder, maxOrder, description: offerForm.description.trim(), apiAvailable: Boolean(offerForm.apiAvailable) };
+    const item = {
+      ...existing,
+      ...offerForm,
+      id,
+      title: offerForm.title.trim(),
+      subtitle: offerForm.subtitle.trim(),
+      price,
+      stock,
+      minOrder,
+      maxOrder,
+      description: offerForm.description.trim(),
+      apiAvailable: Boolean(offerForm.apiAvailable),
+      manualPriceOverride: Boolean(offerForm.manualPriceOverride),
+      manualStockOverride: Boolean(offerForm.manualStockOverride),
+      stockStatus: offerForm.manualStockOverride
+        ? "manual_override"
+        : existing?.manualStockOverride
+          ? "unknown"
+          : existing?.stockStatus
+    };
     setDb((d) => ({ ...d, sampleData: false, offers: editId ? d.offers.map((o) => o.id === editId ? item : o) : [...d.offers, item] }));
     setActiveId(id); setActiveSupplier("all"); setActiveCategory("Все"); setModal(""); setEditId(null);
     toastMsg("Предложение сохранено.");
