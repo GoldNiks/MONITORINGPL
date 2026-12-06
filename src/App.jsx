@@ -222,10 +222,12 @@ export default function App() {
     let active = true;
     const syncCatalog = async () => {
       if (!active || !saved) return;
+      const localSnapshot = latestDatabaseRef.current;
       try {
         const response = await fetch("/api/database");
         if (!response.ok) return;
         const payload = await response.json();
+        if (!active || latestDatabaseRef.current !== localSnapshot) return;
         if (!payload?.updatedAt || payload.updatedAt === backendUpdatedAtRef.current) return;
         const nextDatabase = normalizeLegacyDatabase(payload.database);
         if (validateDatabase(nextDatabase)) return;
