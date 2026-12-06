@@ -148,10 +148,34 @@ async function runUiFunctionalSmoke(window) {
       throw new Error("Local request changed stock/balance or calculated the wrong total.");
     }
 
+    const secondOfferButton = document.querySelector(".add-offer");
+    if (!secondOfferButton) throw new Error("Add offer button is missing for the availability test.");
+    secondOfferButton.click();
+    await pause(100);
+    form = document.querySelector(".modal .form");
+    setValue(form?.querySelector('input[placeholder="ChatGPT Plus 1m CDK"]'), "__AI_SHOP_HUB_SMOKE_UNAVAILABLE__");
+    const unavailableNumbers = form?.querySelectorAll('input[type="number"]');
+    if (!unavailableNumbers || unavailableNumbers.length < 4) throw new Error("Availability test fields are missing.");
+    setValue(unavailableNumbers[0], "10");
+    setValue(unavailableNumbers[1], "1");
+    setValue(unavailableNumbers[2], "2");
+    setValue(unavailableNumbers[3], "3");
+    submit(form, "unavailable offer");
+    await pause(300);
+
+    const unavailableOfferRow = Array.from(document.querySelectorAll(".offer-row"))
+      .find((element) => element.innerText.includes("__AI_SHOP_HUB_SMOKE_UNAVAILABLE__"));
+    if (unavailableOfferRow) throw new Error("Offer with stock below its minimum order was shown as in stock.");
+    const availabilitySummary = document.querySelector(".catalog-foot")?.innerText || "";
+    if (!availabilitySummary.includes("В наличии: 1")) {
+      throw new Error("In-stock counter does not exclude offers below minimum order: " + availabilitySummary);
+    }
+
     return {
       supplierCreated: true,
       offerCreated: true,
       minimumOrderValidation: true,
+      stockBelowMinimumHidden: true,
       localRequestCreated: true,
       total: purchase.total,
       stockUnchanged: offer.stock,

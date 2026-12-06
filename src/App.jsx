@@ -44,6 +44,7 @@ function readLocalBackup() {
 }
 
 const money = (v) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(v) || 0) + " ₽";
+const hasPurchasableStock = (offer) => Number(offer.stock) >= Number(offer.minOrder || 1);
 
 function Modal({ title, note, onClose, children, wide = false }) {
   return <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -220,7 +221,7 @@ export default function App() {
       const searchOk = !text || [o.title, o.category, o.subtitle, o.kind, shop?.name, shop?.username].filter(Boolean).join(" ").toLowerCase().includes(text);
       const supplierOk = activeSupplier === "all" || o.supplierId === activeSupplier;
       const categoryOk = activeCategory === "Все" || o.category === activeCategory;
-      const stockOk = !onlyStock || Number(o.stock) > 0;
+      const stockOk = !onlyStock || hasPurchasableStock(o);
       const apiOk = !onlyApi || (o.apiAvailable && shop?.apiEnabled);
       return searchOk && supplierOk && categoryOk && stockOk && apiOk;
     }).sort((a, b) => ascending ? Number(a.price) - Number(b.price) : Number(b.price) - Number(a.price));
@@ -245,7 +246,7 @@ export default function App() {
   }, [db.offers]);
 
   const wallet = db.suppliers.reduce((sum, s) => sum + (Number(s.balance) || 0), 0);
-  const inStock = db.offers.filter((o) => Number(o.stock) > 0).length;
+  const inStock = db.offers.filter(hasPurchasableStock).length;
   const hasDemo = db.suppliers.some((s) => s.demo) || db.offers.some((o) => o.demo);
 
   const clearFilters = () => { setActiveSupplier("all"); setActiveCategory("Все"); setQuery(""); setOnlyStock(false); setOnlyApi(false); };
@@ -371,6 +372,7 @@ export default function App() {
 
   const importData = async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
+    if (!window.confirm("Импорт заменит текущие площадки, товары и заявки. Продолжить?")) { e.target.value = ""; return; }
     try {
       if (file.size > 32 * 1024 * 1024) throw new Error("Файл резервной копии больше 32 МБ.");
       const raw = JSON.parse(await file.text());
@@ -449,12 +451,12 @@ export default function App() {
                 <span className="offer-product"><span className="offer-logo">{category.includes("Claude") ? "✳" : category.includes("Gemini") ? "✦" : category.includes("ChatGPT") ? "◎" : category.includes("Apple") ? "●" : "◈"}</span><span><strong>{offer.title}</strong><small>{offer.subtitle || offer.kind}</small></span></span>
                 <span className="offer-supplier"><i>{supplier?.name?.slice(0, 1) || "?"}</i>{supplier?.name || "—"}{supplier?.apiEnabled && offer.apiAvailable && <Zap size={10} className="bolt" />}</span>
                 <strong className={"offer-price " + (offer.price <= 100 ? "green" : "")}>{money(offer.price)}</strong>
-                <span className={"offer-stock " + (Number(offer.stock) <= 5 ? "low" : "")}>{offer.stock}</span>
+                <span className={"offer-stock " + (!hasPurchasableStock(offer) || Number(offer.stock) <= 5 ? "low" : "")}>{offer.stock}</span>
               </button>;
             })}
           </section>)}
         </div> : <div className="empty-catalog"><SearchX size={25} /><strong>{db.offers.length ? "Ничего не найдено" : "Каталог пуст"}</strong><span>{db.offers.length ? "Измени поиск или фильтры." : "Добавь площадку и затем товары с ценами и остатками."}</span><button onClick={db.offers.length ? clearFilters : () => { setModal("supplier"); setEditId(null); }}>{db.offers.length ? "Сбросить фильтры" : "Добавить первую площадку"}</button></div>}
-        <div className="catalog-foot"><span>Площадки: {db.suppliers.length} · Предложения: {filtered.length}</span><span>В наличии: {filtered.filter((o) => Number(o.stock) > 0).length}</span></div>
+        <div className="catalog-foot"><span>Площадки: {db.suppliers.length} · Предложения: {filtered.length}</span><span>В наличии: {filtered.filter(hasPurchasableStock).length}</span></div>
       </main>
 
       <aside className="details">
@@ -466,7 +468,7 @@ export default function App() {
           <div className="balance-line"><span>Баланс в магазине</span><strong>{money(chosenSupplier.balance || 0)}</strong></div>
           <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Покупка по API: {chosen.apiAvailable && chosenSupplier.apiEnabled ? "Заявлена" : "Не подтверждена"}</li></ul></div></div>
           <div className="detail-bottom">
-            <button className="buy-button" disabled={Number(chosen.stock) < Number(chosen.minOrder || 1)} onClick={() => { setQuantity(String(chosen.minOrder || 1)); setMemo(""); setModal("purchase"); }}><ShoppingCart size={14} /> Создать заявку</button>
+            <button className="buy-button" disabled={!hasPurchasableStock(chosen)} onClick={() => { setQuantity(String(chosen.minOrder || 1)); setMemo(""); setModal("purchase"); }}><ShoppingCart size={14} /> Создать заявку</button>
             <button className="telegram-button" onClick={() => window.open("https://t.me/" + chosenSupplier.username.replace(/^@/, ""), "_blank", "noopener,noreferrer")}><ExternalLink size={13} /> Открыть в Telegram</button>
             <div className="detail-actions"><button onClick={() => openOffer(chosen)}><Pencil size={12} /> Изменить</button><button onClick={() => deleteOffer(chosen)}><Trash2 size={12} /> Удалить</button></div>
             <small className="caveat">Покупка пока создаёт локальную заявку. Реальная отправка боту и оплата не подключены.</small>
