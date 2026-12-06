@@ -1,7 +1,7 @@
 const PRICE_WITH_CURRENCY = /(?:([\d][\d\s.,\u00a0]*)\s*(?:₽|руб(?:\.|лей|ля)?|rub|rur)(?![a-z])|(?:₽|руб(?:\.|лей|ля)?|rub|rur)\s*([\d][\d\s.,\u00a0]*))/i;
 const PRICE_LABEL = /(?:цена|стоимость|price)\s*[:=]\s*([\d][\d\s.,]*)/i;
 const STOCK_NUMBER = /(?:остат(?:ок|ки)|в наличии|доступно|количество|stock|quantity|qty|шт\.?)\s*[:=–—-]?\s*([\d][\d\s.,]*)/i;
-const STOCK_BEFORE_UNIT = /([\d][\d\s.,]*)\s*(?:шт\.?|units?)\b/i;
+const STOCK_BEFORE_UNIT = /([\d][\d\s.,]*)\s*(?:шт\.?|units?)/i;
 const NEGATIVE_STOCK = /(?:нет в наличии|не в наличии|отсутствует|закончился|закончились|sold\s*out|out\s*of\s*stock)/i;
 const POSITIVE_STOCK = /(?:в наличии|доступно|есть в наличии|in stock|available)/i;
 const CURRENCY_ONLY = /(?:₽|руб(?:\.|лей|ля)?|rub|rur)/i;
