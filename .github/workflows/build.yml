@@ -27,6 +27,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Refresh lockfile for the MTProto runtime dependency
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
       - name: Install dependencies without implicit native rebuild
         # better-sqlite3 v13 ships N-API binaries; npm may still synthesize node-gyp rebuild from binding.gyp.
         # The SQLite persistence tests below verify that the bundled native binary actually loads.
@@ -92,6 +95,14 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "Packaged Electron exited with code $($process.ExitCode)."
           }
+
+      - name: Upload generated dependency lockfile
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: AI-Shop-Hub-Dependency-Lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload portable Windows application (single-extract ZIP)
         uses: actions/upload-artifact@v7.0.2
