@@ -40,6 +40,7 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [lastRun, setLastRun] = useState("");
+  const [clickingButton, setClickingButton] = useState("");
 
   const refresh = useCallback(async () => {
     try {
@@ -201,6 +202,30 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
     }
   };
 
+  const clickTelegramButton = async (message, rowIndex, buttonIndex, button) => {
+    const key = [message.id, rowIndex, buttonIndex].join(":");
+    const risky = /(?:купить|покуп|заказ|оплат|плат[её]ж|пополн|баланс|активир|checkout|purchase|payment|pay|buy|order|withdraw)/i.test(button.text || "");
+    if (risky && !window.confirm(
+      "Поставщик предлагает действие «" + button.text + "». Оно может оформить заказ, открыть оплату или изменить баланс. Продолжить вручную?"
+    )) return;
+
+    setClickingButton(key);
+    setError("");
+    try {
+      await api("/api/telegram/button", {
+        username: message.supplierUsername,
+        messageId: message.messageId,
+        rowIndex,
+        buttonIndex
+      });
+      await refresh();
+    } catch (buttonError) {
+      setError(buttonError.message || "Не удалось выполнить кнопку поставщика.");
+    } finally {
+      setClickingButton("");
+    }
+  };
+
   const selectedSupplier = useMemo(
     () => monitorRows.find((supplier) => supplier.username === selectedUsername) || null,
     [monitorRows, selectedUsername]
@@ -313,10 +338,33 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
         <span>{selectedSupplier?.lastMonitorStatus || ""}</span>
       </div>
       <div className="telegram-messages">
-        {!messages.length ? <div className="telegram-empty">Здесь появятся ответы Telegram-поставщика. Распознанные цены и остатки попадут в общий каталог.</div> : messages.slice(-24).map((message) => <div className={"telegram-message " + message.direction} key={message.id}>
-          <div className="telegram-message-meta"><span>{message.direction === "outgoing" ? "Запрос → @" + message.supplierUsername : "@" + message.supplierUsername}</span><time>{formatDate(message.createdAt)}</time></div>
-          <div className="telegram-message-text">{message.text}</div>
-        </div>)}
+        {!messages.length ? <div className="telegram-empty">Здесь появятся ответы Telegram-поставщика. Распознанные цены и остатки попадут в общий каталог.</div> : messages.slice(-24).map((message) => {
+          const keyboard = message.replyMarkup?.inline_keyboard || message.replyMarkup?.keyboard || [];
+          return <div className={"telegram-message " + message.direction} key={message.id}>
+            <div className="telegram-message-meta"><span>{message.direction === "outgoing" ? "Запрос → @" + message.supplierUsername : "@" + message.supplierUsername}</span><time>{formatDate(message.createdAt)}</time></div>
+            <div className="telegram-message-text">{message.text}</div>
+            {!!keyboard.length && <div className="telegram-message-keyboard">
+              <small>Кнопки поставщика</small>
+              {keyboard.map((row, rowIndex) => <div className="telegram-message-keyboard-row" key={rowIndex}>
+                {(Array.isArray(row) ? row : []).map((button, buttonIndex) => {
+                  const type = String(button.type || "");
+                  const canClick = Boolean(button.hasCallback) || type === "KeyboardButton";
+                  const key = [message.id, rowIndex, buttonIndex].join(":");
+                  return <button
+                    type="button"
+                    key={buttonIndex}
+                    disabled={!status.connected || !canClick || clickingButton === key || busy}
+                    title={!canClick ? "Эту специальную кнопку открой в Telegram" : "Выполнить действие в чате поставщика"}
+                    onClick={() => void clickTelegramButton(message, rowIndex, buttonIndex, button)}
+                  >
+                    {clickingButton === key ? <LoaderCircle size={11} className="telegram-spin" /> : null}
+                    {button.text}
+                  </button>;
+                })}
+              </div>)}
+            </div>}
+          </div>;
+        })}
       </div>
       <form className="telegram-compose" onSubmit={sendManual}>
         <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4096} placeholder="Дополнительная команда поставщику…" disabled={!status.connected || !selectedUsername} />
