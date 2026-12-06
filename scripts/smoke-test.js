@@ -4,6 +4,7 @@ import { strict as assert } from "node:assert";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import net from "node:net";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-hub-test-"));
@@ -56,6 +57,30 @@ async function waitForServer(process) {
   throw new Error("Server did not start. Logs:\n" + output);
 }
 
+async function getRawHttpStatus(port, hostHeader) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host: "127.0.0.1", port });
+    let response = "";
+    socket.setTimeout(5000, () => {
+      socket.destroy(new Error("Timed out while testing raw HTTP Host header."));
+    });
+    socket.once("connect", () => {
+      socket.write(
+        "GET /api/health HTTP/1.1\\r\\n" +
+        "Host: " + hostHeader + "\\r\\n" +
+        "Connection: close\\r\\n\\r\\n"
+      );
+    });
+    socket.on("data", (chunk) => { response += chunk.toString("utf8"); });
+    socket.once("end", () => {
+      const match = response.match(/^HTTP\\/1\\.[01] (\\d{3})/);
+      if (!match) return reject(new Error("Invalid HTTP response: " + response.slice(0, 200)));
+      resolve(Number(match[1]));
+    });
+    socket.once("error", reject);
+  });
+}
+
 const getDatabase = (port) =>
   fetch(`http://127.0.0.1:${port}/api/database`).then(async (response) => {
     assert.equal(response.status, 200, "Database read must succeed");
@@ -89,10 +114,8 @@ try {
   const first = await getDatabase(port);
   assert.equal(first.database.suppliers[0].username, "sandromania_bot");
 
-  const rebindAttempt = await fetch(`http://127.0.0.1:${port}/api/health`, {
-    headers: { Host: "attacker.example" }
-  });
-  assert.equal(rebindAttempt.status, 403, "Untrusted Host headers must be rejected");
+  const rebindStatus = await getRawHttpStatus(port, "attacker.example");
+  assert.equal(rebindStatus, 403, "Untrusted Host headers must be rejected");
 
   const missingRoute = await fetch(`http://127.0.0.1:${port}/api/not-a-route`);
   assert.equal(missingRoute.status, 404, "Unknown API routes must return 404");

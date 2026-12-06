@@ -68,7 +68,7 @@ jobs:
           $logDir = Join-Path $PWD "release\smoke-logs"
           New-Item -ItemType Directory -Force -Path $logDir | Out-Null
           $env:AI_SHOP_HUB_LOG_DIR = $logDir
-          $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", "--headless") -PassThru
+          $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test") -PassThru
           $completed = $process.WaitForExit(60000)
           if (-not $completed) {
             $process.Kill()
