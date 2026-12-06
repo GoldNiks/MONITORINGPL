@@ -53,6 +53,29 @@ export function createTelegramUserConnector({
   let stopped = false;
   const autoFollowCounts = new Map();
   const autoFollowSeen = new Set();
+  let telegramActionQueue = Promise.resolve();
+  let nextTelegramActionAt = 0;
+
+  async function runTelegramAction(action) {
+    const run = async () => {
+      const waitMs = Math.max(0, nextTelegramActionAt - Date.now());
+      if (waitMs) await sleep(waitMs);
+      try {
+        const result = await action();
+        nextTelegramActionAt = Date.now() + 2500;
+        return result;
+      } catch (error) {
+        const message = String(error?.message || error || "");
+        const waitMatch = message.match(/FLOOD_WAIT_(\\d+)/i);
+        const waitSeconds = Math.max(Number(error?.seconds) || 0, Number(waitMatch?.[1]) || 0);
+        if (waitSeconds > 0) nextTelegramActionAt = Math.max(nextTelegramActionAt, Date.now() + waitSeconds * 1000);
+        throw error;
+      }
+    };
+    const pending = telegramActionQueue.then(run, run);
+    telegramActionQueue = pending.catch(() => {});
+    return pending;
+  }
 
   const state = () => ({
     connected: Boolean(client && account),
@@ -140,7 +163,7 @@ export function createTelegramUserConnector({
     autoFollowSeen.add(dedupeKey);
 
     const sentCount = autoFollowCounts.get(username) || 0;
-    if (sentCount >= 12) return;
+    if (sentCount >= 6) return;
 
     const buttons = [];
     for (const row of message.replyMarkup.rows || []) {
@@ -154,20 +177,20 @@ export function createTelegramUserConnector({
     // Follow only read-only catalogue/price/stock branches. Purchase, payment,
     // activation and balance buttons are deliberately never triggered.
     for (const button of buttons.slice(0, 2)) {
-      if ((autoFollowCounts.get(username) || 0) >= 12) break;
+      if ((autoFollowCounts.get(username) || 0) >= 6) break;
       try {
-        if (button.data && /Callback/i.test(String(button.className || ""))) {
-          const peer = await client.getInputEntity("@" + username);
-          await client.invoke(new Api.messages.GetBotCallbackAnswer({
-            peer,
-            msgId: messageId,
-            data: button.data
-          }));
-        } else {
-          await client.sendMessage("@" + username, { message: String(button.text).trim() });
-        }
+        await runTelegramAction(async () => {
+          if (button.data && /Callback/i.test(String(button.className || ""))) {
+            const peer = await client.getInputEntity("@" + username);
+            return client.invoke(new Api.messages.GetBotCallbackAnswer({
+              peer,
+              msgId: messageId,
+              data: button.data
+            }));
+          }
+          return client.sendMessage("@" + username, { message: String(button.text).trim() });
+        });
         autoFollowCounts.set(username, (autoFollowCounts.get(username) || 0) + 1);
-        await sleep(1300);
       } catch (error) {
         lastError = error?.message || "Не удалось открыть раздел каталога поставщика.";
         void onStatus(state()).catch(() => {});
@@ -412,7 +435,9 @@ export function createTelegramUserConnector({
     const text = String(textValue || "").trim();
     if (!text) throw new Error("Сообщение не может быть пустым.");
     if (text.length > 4096) throw new Error("Сообщение Telegram не должно превышать 4096 символов.");
-    const sent = await client.sendMessage("@" + username, { message: text });
+    const sent = await runTelegramAction(() =>
+      client.sendMessage("@" + username, { message: text })
+    );
     const createdAt = new Date().toISOString();
     await onMessage({
       direction: "outgoing",
