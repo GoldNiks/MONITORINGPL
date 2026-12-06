@@ -225,19 +225,19 @@ export default function App() {
   }, [db.offers, suppliersById, query, activeSupplier, activeCategory, onlyStock, onlyApi, ascending]);
 
   const counts = useMemo(() => {
-    const result = {};
+    const result = Object.create(null);
     db.offers.forEach((o) => { result[o.category] = (result[o.category] || 0) + 1; });
     return result;
   }, [db.offers]);
 
   const grouped = useMemo(() => {
-    const result = {};
+    const result = Object.create(null);
     filtered.forEach((o) => { (result[o.category] ||= []).push(o); });
     return Object.entries(result);
   }, [filtered]);
 
   const offerCounts = useMemo(() => {
-    const result = {};
+    const result = Object.create(null);
     db.offers.forEach((o) => { result[o.supplierId] = (result[o.supplierId] || 0) + 1; });
     return result;
   }, [db.offers]);
@@ -315,6 +315,7 @@ export default function App() {
     const minOrder = Number(offerForm.minOrder);
     const maxOrder = Number(offerForm.maxOrder);
     if (!offerForm.title.trim()) return toastMsg("Укажи название товара.");
+    if (String(offerForm.price).trim() === "" || String(offerForm.stock).trim() === "") return toastMsg("Укажи цену и остаток товара.");
     if (offerForm.title.trim().length > 300 || offerForm.subtitle.trim().length > 300 || offerForm.kind.trim().length > 300 || offerForm.description.trim().length > 10000) return toastMsg("Проверь длину названия, подписи, типа выдачи и описания.");
     if (!Number.isFinite(price) || price < 0 || !Number.isSafeInteger(stock) || stock < 0) return toastMsg("Цена должна быть неотрицательной, а остаток — целым числом.");
     if (!Number.isSafeInteger(minOrder) || minOrder < 1 || !Number.isSafeInteger(maxOrder) || maxOrder < minOrder) return toastMsg("Проверь минимальный и максимальный размер заказа.");
@@ -369,7 +370,7 @@ export default function App() {
   const importData = async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     try {
-      if (file.size > 8 * 1024 * 1024) throw new Error("Файл резервной копии больше 8 МБ.");
+      if (file.size > 32 * 1024 * 1024) throw new Error("Файл резервной копии больше 32 МБ.");
       const raw = JSON.parse(await file.text());
       const next = raw?.database || raw;
       const validationError = validateDatabase(next);
@@ -412,7 +413,7 @@ export default function App() {
             <button className="supplier-main" onClick={() => setActiveSupplier(activeSupplier === s.id ? "all" : s.id)}>
               <span className="supplier-avatar">{s.name.slice(0, 1).toUpperCase()}</span>
               <span className="supplier-copy"><strong>{s.name}</strong>{Number(s.balance) > 0 && <small>{money(s.balance)}</small>}</span>
-              <span className="supplier-count">{supplier.catalogCount ?? offerCounts[s.id] ?? "—"}</span>
+              <span className="supplier-count">{s.catalogCount ?? offerCounts[s.id] ?? "—"}</span>
             </button>
             <button className="supplier-more" onClick={() => openSupplier(s)} title="Редактировать площадку"><MoreHorizontal size={14} /></button>
           </div>)}
@@ -431,14 +432,14 @@ export default function App() {
 
         {grouped.length ? <div className="groups">
           {grouped.map(([category, offers]) => <section className="offer-group" key={category}>
-            <button className="group-head" onClick={() => setCollapsed((c) => ({ ...c, [category]: !c[category] }))}>
-              <ChevronDown size={13} className={collapsed[category] ? "rotated" : ""} />
+            <button className="group-head" onClick={() => setCollapsed((c) => ({ ...c, [category]: c[category] !== true }))}>
+              <ChevronDown size={13} className={collapsed[category] === true ? "rotated" : ""} />
               <span className={"group-logo " + (category.includes("Claude") ? "claude" : category.includes("Gemini") ? "gemini" : category.includes("ChatGPT") ? "chatgpt" : "")}>{category.includes("Claude") ? "✳" : category.includes("Gemini") ? "✦" : category.includes("ChatGPT") ? "◎" : category.includes("Apple") ? "●" : "◈"}</span>
               <strong>{category}</strong>
               <small>{category === "Claude" ? "Pro · Max · CDK · KYC · Access" : category === "Gemini & Antigravity" ? "Pro · Plus · Ultra · Veo · Antigravity" : category === "ChatGPT & Codex" ? "Plus · Go · Pro · Codex · Team" : "Предложения поставщиков"}</small>
               <span className="min-price">от {money(Math.min(...offers.map((o) => Number(o.price) || 0)))}</span><span className="group-count">{offers.length}/{offers.length}</span>
             </button>
-            {!collapsed[category] && offers.map((offer) => {
+            {collapsed[category] !== true && offers.map((offer) => {
               const supplier = suppliersById.get(offer.supplierId);
               return <button key={offer.id} className={"offer-row " + (activeId === offer.id ? "selected" : "")} onClick={() => setActiveId(offer.id)}>
                 <span className="offer-product"><span className="offer-logo">{category.includes("Claude") ? "✳" : category.includes("Gemini") ? "✦" : category.includes("ChatGPT") ? "◎" : category.includes("Apple") ? "●" : "◈"}</span><span><strong>{offer.title}</strong><small>{offer.subtitle || offer.kind}</small></span></span>

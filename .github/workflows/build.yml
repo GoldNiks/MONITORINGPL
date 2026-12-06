@@ -65,9 +65,24 @@ jobs:
         shell: pwsh
         run: |
           $exe = (Resolve-Path "release/win-unpacked/AI Shop Hub.exe").Path
+          $logDir = Join-Path $PWD "release\smoke-logs"
+          New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+          $env:AI_SHOP_HUB_LOG_DIR = $logDir
           $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", "--headless") -PassThru
-          if (-not $process.WaitForExit(60000)) {
+          $completed = $process.WaitForExit(60000)
+          if (-not $completed) {
             $process.Kill()
+          }
+          $logFile = Join-Path $logDir "ai-shop-hub.log"
+          if (Test-Path $logFile) {
+            Write-Host "----- AI Shop Hub startup log -----"
+            Get-Content $logFile
+            Write-Host "----- End startup log -----"
+          } else {
+            Write-Host "AI Shop Hub startup log was not created."
+          }
+          Remove-Item Env:AI_SHOP_HUB_LOG_DIR -ErrorAction SilentlyContinue
+          if (-not $completed) {
             throw "Packaged Electron smoke test timed out."
           }
           if ($process.ExitCode -ne 0) {
@@ -77,12 +92,12 @@ jobs:
       - name: Pack portable Windows application
         shell: pwsh
         run: |
-          Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/AI-Shop-Hub-1.2.2-Windows-Portable.zip" -CompressionLevel Optimal
+          Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/AI-Shop-Hub-1.2.3-Windows-Portable.zip" -CompressionLevel Optimal
 
       - name: Upload portable Windows application
         uses: actions/upload-artifact@v4
         with:
           name: AI-Shop-Hub-Windows-Portable
-          path: release/AI-Shop-Hub-1.2.2-Windows-Portable.zip
+          path: release/AI-Shop-Hub-1.2.3-Windows-Portable.zip
           if-no-files-found: error
           retention-days: 30

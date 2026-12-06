@@ -99,7 +99,7 @@ process.on("uncaughtException", (error) => {
 process.on("unhandledRejection", (error) => {
   log("Unhandled main-process rejection:", error);
   if (smokeTestMode) {
-    app.exit(1);
+    shutdown().finally(() => app.exit(1));
     return;
   }
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -125,7 +125,7 @@ if (!gotSingleInstanceLock) {
     try {
       app.setAppUserModelId("com.goldniks.aishophub");
 
-      const logDirectory = path.join(app.getPath("userData"), "logs");
+      const logDirectory = process.env.AI_SHOP_HUB_LOG_DIR || path.join(app.getPath("userData"), "logs");
       fs.mkdirSync(logDirectory, { recursive: true });
       logFile = path.join(logDirectory, "ai-shop-hub.log");
       log("Starting AI Shop Hub", { version: app.getVersion(), packaged: app.isPackaged });

@@ -53,9 +53,24 @@ export async function startServer({
 
   const api = express();
   api.disable("x-powered-by");
-  api.use(express.json({ limit: "8mb" }));
+  api.use(express.json({ limit: "8mb", strict: true }));
+  api.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'");
+    next();
+  });
 
   api.get("/api/health", (_req, res) => {
+    const row = readState.get();
+    if (!row) return res.status(503).json({ ok: false, error: "Database state is missing" });
+    try {
+      const current = JSON.parse(row.payload);
+      const validationError = validateDatabase(current);
+      if (validationError) return res.status(503).json({ ok: false, error: validationError });
+    } catch {
+      return res.status(503).json({ ok: false, error: "Database state is corrupted" });
+    }
     res.json({
       ok: true,
       application: "AI Shop Hub",
@@ -89,6 +104,11 @@ export async function startServer({
     }
   });
 
+  api.use((req, res, next) => {
+    if (req.path.startsWith("/api/")) return res.status(404).json({ error: "API route not found" });
+    next();
+  });
+
   if (serveStatic) {
     const dist = path.join(__dirname, "dist");
     api.use(express.static(dist));
@@ -99,6 +119,18 @@ export async function startServer({
       });
     });
   }
+
+  api.use((error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    const status = error?.status === 413 ? 413 : (error instanceof SyntaxError && "body" in error ? 400 : 500);
+    if (status >= 500) console.error("Unhandled API error:", error);
+    const message = status === 413
+      ? "Request body is too large"
+      : status === 400
+        ? "Invalid JSON request body"
+        : "Internal server error";
+    res.status(status).json({ error: message });
+  });
 
   const httpServer = await new Promise((resolve, reject) => {
     const instance = api.listen(port, host);

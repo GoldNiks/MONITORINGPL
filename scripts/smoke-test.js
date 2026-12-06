@@ -74,6 +74,18 @@ try {
   const first = await getDatabase(port);
   assert.equal(first.database.suppliers[0].username, "sandromania_bot");
 
+  const missingRoute = await fetch(`http://127.0.0.1:${port}/api/not-a-route`);
+  assert.equal(missingRoute.status, 404, "Unknown API routes must return 404");
+  assert.equal((await missingRoute.json()).error, "API route not found");
+
+  const malformedJson = await fetch(`http://127.0.0.1:${port}/api/database`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: '{"database":'
+  });
+  assert.equal(malformedJson.status, 400, "Malformed JSON must return 400");
+  assert.equal((await malformedJson.json()).error, "Invalid JSON request body");
+
   // Invalid records must be rejected without changing the last good database.
   const invalid = {
     ...first.database,
