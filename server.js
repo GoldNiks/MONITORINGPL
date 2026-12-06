@@ -3,11 +3,13 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 import { validateDatabase } from "./shared/database-schema.js";
 import { createTelegramUserConnector } from "./shared/telegram-user.js";
 import { parseSupplierCatalog } from "./shared/telegram-parser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const initialDatabase = {
   sampleData: false,
@@ -167,7 +169,7 @@ export async function startServer({
         existing.description = "Последний ответ Telegram: " + parsed.rawLine;
       } else {
         database.offers.push({
-          id: "tg-" + crypto.randomUUID(),
+          id: "tg-" + randomUUID(),
           supplierId: supplier.id,
           title: parsed.title,
           category: /chatgpt|openai|codex/i.test(parsed.title) ? "ChatGPT & Codex"
@@ -211,12 +213,22 @@ export async function startServer({
     let skipped = 0;
     const results = [];
     try {
-      const database = readCurrentDatabase();
       const target = normalizeSupplierName(username);
-      const suppliers = database.suppliers.filter((supplier) =>
+      const suppliers = readCurrentDatabase().suppliers.filter((supplier) =>
         (!target || normalizeSupplierName(supplier.username) === target) &&
         supplier.monitorEnabled !== false
       );
+
+      const updateSupplier = (supplierUsername, mutate) => {
+        const latestDatabase = readCurrentDatabase();
+        const latestSupplier = latestDatabase.suppliers.find((item) =>
+          normalizeSupplierName(item.username) === normalizeSupplierName(supplierUsername)
+        );
+        if (!latestSupplier) return null;
+        mutate(latestSupplier);
+        persistCurrentDatabase(latestDatabase);
+        return latestSupplier;
+      };
 
       for (const supplier of suppliers) {
         const intervalMinutes = Math.max(5, Math.min(1440, Number(supplier.monitorIntervalMinutes) || 15));
@@ -227,22 +239,27 @@ export async function startServer({
         }
 
         const requestedAt = new Date().toISOString();
-        supplier.lastMonitorRequestedAt = requestedAt;
-        supplier.lastMonitorStatus = "Запрашиваем каталог";
-        supplier.lastMonitorError = "";
-        persistCurrentDatabase(database);
+        updateSupplier(supplier.username, (current) => {
+          current.lastMonitorRequestedAt = requestedAt;
+          current.lastMonitorStatus = "Запрашиваем каталог";
+          current.lastMonitorError = "";
+        });
 
         try {
           await telegram.scanSupplier(supplier.username, supplier.monitorCommand || "/start");
-          supplier.lastMonitorStatus = "Команда отправлена, ожидаем ответ";
+          updateSupplier(supplier.username, (current) => {
+            current.lastMonitorStatus = "Команда отправлена, ожидаем ответ";
+          });
           scanned += 1;
           results.push({ username: supplier.username, ok: true });
         } catch (error) {
-          supplier.lastMonitorStatus = "Ошибка запроса";
-          supplier.lastMonitorError = String(error?.message || "Не удалось запросить каталог поставщика").slice(0, 500);
-          results.push({ username: supplier.username, ok: false, error: supplier.lastMonitorError });
+          const message = String(error?.message || "Не удалось запросить каталог поставщика").slice(0, 500);
+          updateSupplier(supplier.username, (current) => {
+            current.lastMonitorStatus = "Ошибка запроса";
+            current.lastMonitorError = message;
+          });
+          results.push({ username: supplier.username, ok: false, error: message });
         }
-        persistCurrentDatabase(database);
         await sleep(1800);
       }
 
