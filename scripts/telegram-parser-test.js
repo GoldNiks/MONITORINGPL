@@ -19,6 +19,9 @@ assert.equal(unavailable.length, 1);
 assert.equal(unavailable[0].price, 300);
 assert.equal(unavailable[0].stock, 0);
 
+const trailingUnit = parseSupplierCatalog("Perpetual access — 90 ₽ — 15 шт.");
+assert.equal(trailingUnit[0]?.stock, 15, "A quantity written before the Russian unit suffix must be parsed");
+
 const multi = parseSupplierCatalog([
   "Каталог поставщика",
   "• ChatGPT Plus — 399 ₽ — остаток: 8",
