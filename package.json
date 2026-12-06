@@ -11,7 +11,7 @@
     "dev": "concurrently -k -n WEB,DESKTOP \"npm:dev:web\" \"npm:dev:desktop\"",
     "build": "vite build",
     "test": "node scripts/smoke-test.js",
-    "dist:win": "npm run build && electron-builder --win portable --x64 --publish never"
+    "dist:win": "npm run build && electron-builder --win --x64 --dir --publish never"
   },
   "dependencies": {
     "better-sqlite3": "13.2.0",
