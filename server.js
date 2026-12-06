@@ -3,10 +3,13 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 import { validateDatabase } from "./shared/database-schema.js";
-import { createTelegramBotConnector } from "./shared/telegram-bot.js";
+import { createTelegramUserConnector } from "./shared/telegram-user.js";
+import { parseSupplierCatalog } from "./shared/telegram-parser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const initialDatabase = {
   sampleData: false,
@@ -16,7 +19,10 @@ const initialDatabase = {
     username: "sandromania_bot",
     balance: 0,
     apiEnabled: false,
-    connectionStatus: "documentation_required"
+    connectionStatus: "telegram_user_account",
+    monitorEnabled: true,
+    monitorCommand: "/start",
+    monitorIntervalMinutes: 15
   }],
   offers: [],
   purchases: []
@@ -27,10 +33,7 @@ export async function startServer({
   port = Number(process.env.PORT || 3001),
   databaseFile = process.env.DB_PATH || path.join(__dirname, "data", "supplier-hub.sqlite"),
   serveStatic = process.env.NODE_ENV === "production",
-  telegramTokenStore = null,
-  telegramFetch = globalThis.fetch,
-  telegramPollTimeoutSeconds = 15,
-  telegramPollRetryDelayMs = 1500
+  telegramAccountStore = null
 } = {}) {
   fs.mkdirSync(path.dirname(databaseFile), { recursive: true });
 
@@ -90,7 +93,14 @@ export async function startServer({
   }
 
 
-  const insertTelegramMessage = sqlite.prepare("INSERT OR IGNORE INTO telegram_messages (direction, supplier_username, message_id, text, reply_markup_json, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+  const insertTelegramMessage = sqlite.prepare(`
+    INSERT INTO telegram_messages (direction, supplier_username, message_id, text, reply_markup_json, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(direction, supplier_username, message_id) DO UPDATE SET
+      text = excluded.text,
+      reply_markup_json = excluded.reply_markup_json,
+      created_at = excluded.created_at
+  `);
   const pruneTelegramMessages = sqlite.prepare("DELETE FROM telegram_messages WHERE id NOT IN (SELECT id FROM telegram_messages ORDER BY id DESC LIMIT 5000)");
   const saveTelegramMessage = sqlite.transaction((message) => {
     const result = insertTelegramMessage.run(
@@ -107,29 +117,178 @@ export async function startServer({
   const listTelegramMessages = sqlite.prepare("SELECT id, direction, supplier_username AS supplierUsername, message_id AS messageId, text, reply_markup_json AS replyMarkupJson, created_at AS createdAt FROM telegram_messages WHERE (? = '' OR supplier_username = ?) ORDER BY id DESC LIMIT ?");
   const readTelegramOffset = sqlite.prepare("SELECT last_update_id FROM telegram_state WHERE id = 1");
   const writeTelegramOffset = sqlite.prepare("UPDATE telegram_state SET last_update_id = ? WHERE id = 1");
-  const telegram = createTelegramBotConnector({
-    tokenStore: telegramTokenStore,
-    fetchImpl: telegramFetch,
-    pollTimeoutSeconds: telegramPollTimeoutSeconds,
-    pollRetryDelayMs: telegramPollRetryDelayMs,
-    loadOffset: async () => Number(readTelegramOffset.get()?.last_update_id) || 0,
-    saveOffset: async (value) => { writeTelegramOffset.run(Math.max(0, Math.floor(Number(value) || 0))); },
-    onMessage: async (message) => {
-      const username = String(message.supplierUsername || "").replace(/^@/, "").toLowerCase();
-      if (!/^[a-z0-9_]{5,32}$/.test(username)) return;
-      const replyMarkupJson = message.replyMarkup && typeof message.replyMarkup === "object"
-        ? JSON.stringify(message.replyMarkup)
-        : null;
-      saveTelegramMessage({
-        direction: message.direction,
-        username,
-        messageId: Number.isSafeInteger(Number(message.messageId)) && Number(message.messageId) > 0 ? Number(message.messageId) : null,
-        text: String(message.text || "").slice(0, 4096),
-        replyMarkupJson: replyMarkupJson && replyMarkupJson.length <= 65536 ? replyMarkupJson : null,
-        createdAt: message.createdAt || new Date().toISOString()
-      });
+  const readCurrentDatabase = () => {
+    const row = readState.get();
+    if (!row) throw new Error("Локальная база каталога недоступна.");
+    const database = JSON.parse(row.payload);
+    return database;
+  };
+
+  const persistCurrentDatabase = (database) => {
+    const timestamp = new Date().toISOString();
+    writeState.run(JSON.stringify(database), timestamp);
+    return timestamp;
+  };
+
+  const normalizeSupplierName = (value) => String(value || "").trim().replace(/^@/, "").toLowerCase();
+
+  const persistIncomingMessage = async (message) => {
+    const username = normalizeSupplierName(message.supplierUsername);
+    if (!/^[a-z0-9_]{5,32}$/.test(username)) return;
+    const replyMarkupJson = message.replyMarkup && typeof message.replyMarkup === "object"
+      ? JSON.stringify(message.replyMarkup)
+      : null;
+    saveTelegramMessage({
+      direction: message.direction,
+      username,
+      messageId: Number.isSafeInteger(Number(message.messageId)) && Number(message.messageId) > 0 ? Number(message.messageId) : null,
+      text: String(message.text || "").slice(0, 4096),
+      replyMarkupJson: replyMarkupJson && replyMarkupJson.length <= 65536 ? replyMarkupJson : null,
+      createdAt: message.createdAt || new Date().toISOString()
+    });
+
+    if (message.direction !== "incoming") return;
+    const keyboardRows = message.replyMarkup?.inline_keyboard || message.replyMarkup?.keyboard || [];
+    const keyboardLines = Array.isArray(keyboardRows)
+      ? keyboardRows.flatMap((row) => Array.isArray(row) ? row : [])
+        .map((button) => typeof button === "string" ? button : String(button?.text || ""))
+        .filter(Boolean)
+      : [];
+    const catalogText = [String(message.text || ""), ...keyboardLines].filter(Boolean).join("\n");
+    const parsedProducts = parseSupplierCatalog(catalogText);
+    const database = readCurrentDatabase();
+    const supplier = database.suppliers.find((item) => normalizeSupplierName(item.username) === username);
+    if (!supplier) return;
+
+    const timestamp = message.createdAt || new Date().toISOString();
+    supplier.lastTelegramMessageAt = timestamp;
+    supplier.lastMonitorParsedCount = parsedProducts.length;
+    supplier.lastMonitorStatus = parsedProducts.length
+      ? "Данные каталога обновлены"
+      : "Ответ получен, формат товаров не распознан";
+
+    let changed = false;
+    for (const parsed of parsedProducts) {
+      const normalizedTitle = parsed.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const existing = database.offers.find((offer) =>
+        offer.supplierId === supplier.id &&
+        offer.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim() === normalizedTitle
+      );
+
+      if (existing) {
+        existing.price = parsed.price;
+        if (parsed.stock !== null) existing.stock = parsed.stock;
+        existing.telegramUpdatedAt = timestamp;
+        existing.stockStatus = parsed.stock === null ? "price_only" : "verified";
+        existing.description = "Последний ответ Telegram: " + parsed.rawLine;
+      } else {
+        database.offers.push({
+          id: "tg-" + randomUUID(),
+          supplierId: supplier.id,
+          title: parsed.title,
+          category: /chatgpt|openai|codex/i.test(parsed.title) ? "ChatGPT & Codex"
+            : /claude|anthropic/i.test(parsed.title) ? "Claude"
+            : /gemini|google/i.test(parsed.title) ? "Gemini & Antigravity"
+            : "Прочее",
+          subtitle: "Автоматически получено из Telegram",
+          kind: "Telegram",
+          price: parsed.price,
+          stock: parsed.stock === null ? 0 : parsed.stock,
+          minOrder: 1,
+          maxOrder: 100,
+          description: "Последний ответ Telegram: " + parsed.rawLine,
+          apiAvailable: false,
+          telegramUpdatedAt: timestamp,
+          stockStatus: parsed.stock === null ? "unknown" : "verified"
+        });
+      }
+      changed = true;
     }
+
+    supplier.lastMonitorUpdatedAt = timestamp;
+    if (changed || parsedProducts.length === 0) persistCurrentDatabase(database);
+  };
+
+  const telegram = createTelegramUserConnector({
+    accountStore: telegramAccountStore,
+    onMessage: persistIncomingMessage
   });
+
+  let monitorBusy = false;
+  let monitorTimer = null;
+
+  const runSupplierMonitor = async ({ force = false, username = "" } = {}) => {
+    if (!telegram.getStatus().connected) {
+      throw new Error("Сначала подключи обычный Telegram-аккаунт.");
+    }
+    if (monitorBusy) return { busy: true, scanned: 0, skipped: 0 };
+    monitorBusy = true;
+    let scanned = 0;
+    let skipped = 0;
+    const results = [];
+    try {
+      const target = normalizeSupplierName(username);
+      const suppliers = readCurrentDatabase().suppliers.filter((supplier) =>
+        (!target || normalizeSupplierName(supplier.username) === target) &&
+        supplier.monitorEnabled !== false
+      );
+
+      const updateSupplier = (supplierUsername, mutate) => {
+        const latestDatabase = readCurrentDatabase();
+        const latestSupplier = latestDatabase.suppliers.find((item) =>
+          normalizeSupplierName(item.username) === normalizeSupplierName(supplierUsername)
+        );
+        if (!latestSupplier) return null;
+        mutate(latestSupplier);
+        persistCurrentDatabase(latestDatabase);
+        return latestSupplier;
+      };
+
+      for (const supplier of suppliers) {
+        const intervalMinutes = Math.max(5, Math.min(1440, Number(supplier.monitorIntervalMinutes) || 15));
+        const lastRequested = Date.parse(supplier.lastMonitorRequestedAt || "");
+        if (!force && Number.isFinite(lastRequested) && Date.now() - lastRequested < intervalMinutes * 60_000) {
+          skipped += 1;
+          continue;
+        }
+
+        const requestedAt = new Date().toISOString();
+        updateSupplier(supplier.username, (current) => {
+          current.lastMonitorRequestedAt = requestedAt;
+          current.lastMonitorStatus = "Запрашиваем каталог";
+          current.lastMonitorError = "";
+        });
+
+        try {
+          await telegram.scanSupplier(supplier.username, supplier.monitorCommand || "/start");
+          updateSupplier(supplier.username, (current) => {
+            current.lastMonitorStatus = "Команда отправлена, ожидаем ответ";
+          });
+          scanned += 1;
+          results.push({ username: supplier.username, ok: true });
+        } catch (error) {
+          const message = String(error?.message || "Не удалось запросить каталог поставщика").slice(0, 500);
+          updateSupplier(supplier.username, (current) => {
+            current.lastMonitorStatus = "Ошибка запроса";
+            current.lastMonitorError = message;
+          });
+          results.push({ username: supplier.username, ok: false, error: message });
+        }
+        await sleep(1800);
+      }
+
+      return { busy: false, scanned, skipped, results };
+    } finally {
+      monitorBusy = false;
+    }
+  };
+
+  monitorTimer = setInterval(() => {
+    if (!telegram.getStatus().connected || monitorBusy) return;
+    void runSupplierMonitor({ force: false }).catch((error) => {
+      console.error("Automatic Telegram supplier monitoring failed:", error?.message || error);
+    });
+  }, 60_000);
 
   const api = express();
   let boundPort = port;
@@ -173,22 +332,85 @@ export async function startServer({
     res.json({ messages: rows });
   });
 
-  api.post("/api/telegram/connect", async (req, res) => {
+  api.get("/api/telegram/monitor/status", (_req, res) => {
     try {
-      const status = await telegram.connect(req.body?.token);
+      const database = readCurrentDatabase();
+      res.json({
+        suppliers: database.suppliers.map((supplier) => ({
+          id: supplier.id,
+          name: supplier.name,
+          username: supplier.username,
+          monitorEnabled: supplier.monitorEnabled !== false,
+          monitorCommand: supplier.monitorCommand || "/start",
+          monitorIntervalMinutes: Math.max(5, Number(supplier.monitorIntervalMinutes) || 15),
+          lastMonitorRequestedAt: supplier.lastMonitorRequestedAt || null,
+          lastTelegramMessageAt: supplier.lastTelegramMessageAt || null,
+          lastMonitorUpdatedAt: supplier.lastMonitorUpdatedAt || null,
+          lastMonitorParsedCount: Number(supplier.lastMonitorParsedCount) || 0,
+          lastMonitorStatus: supplier.lastMonitorStatus || "Ожидает первого опроса",
+          lastMonitorError: supplier.lastMonitorError || ""
+        }))
+      });
+    } catch (error) {
+      res.status(500).json({ error: error?.message || "Не удалось получить состояние мониторинга." });
+    }
+  });
+
+  api.post("/api/telegram/login/start", async (req, res) => {
+    try {
+      const status = await telegram.beginLogin({
+        apiId: req.body?.apiId,
+        apiHash: req.body?.apiHash,
+        phone: req.body?.phone
+      });
       res.json({ ok: true, status });
     } catch (error) {
-      const message = error?.message || "Не удалось подключить Telegram-бота.";
-      res.status(message.includes("защищённое хранилище") ? 503 : 400).json({ error: message });
+      res.status(400).json({ error: error?.message || "Не удалось начать вход в Telegram." });
+    }
+  });
+
+  api.post("/api/telegram/login/code", async (req, res) => {
+    try {
+      const status = await telegram.submitCode(req.body?.code);
+      res.json({ ok: true, status });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось принять код Telegram." });
+    }
+  });
+
+  api.post("/api/telegram/login/password", async (req, res) => {
+    try {
+      const status = await telegram.submitPassword(req.body?.password);
+      res.json({ ok: true, status });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось принять пароль Telegram." });
+    }
+  });
+
+  api.post("/api/telegram/login/email", async (req, res) => {
+    try {
+      const status = await telegram.submitEmail(req.body?.email);
+      res.json({ ok: true, status });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось принять адрес электронной почты." });
+    }
+  });
+
+  api.post("/api/telegram/login/email-code", async (req, res) => {
+    try {
+      const status = await telegram.submitEmailCode(req.body?.code);
+      res.json({ ok: true, status });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось принять код электронной почты." });
     }
   });
 
   api.post("/api/telegram/disconnect", async (_req, res) => {
     try {
-      const status = await telegram.disconnect();
+      const status = await telegram.disconnect({ clearStore: true });
       res.json({ ok: true, status });
     } catch (error) {
-      res.status(500).json({ error: error?.message || "Не удалось отключить Telegram-бота." });
+      res.status(500).json({ error: error?.message || "Не удалось отключить Telegram." });
     }
   });
 
@@ -197,7 +419,43 @@ export async function startServer({
       const result = await telegram.sendMessage(req.body?.username, req.body?.text);
       res.json({ ok: true, message: result });
     } catch (error) {
-      res.status(error?.telegramCode === 401 ? 401 : 400).json({ error: error?.message || "Не удалось отправить сообщение Telegram." });
+      res.status(400).json({ error: error?.message || "Не удалось отправить сообщение поставщику." });
+    }
+  });
+
+  api.post("/api/telegram/monitor/run", async (req, res) => {
+    try {
+      const result = await runSupplierMonitor({
+        force: true,
+        username: req.body?.username || ""
+      });
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось запустить мониторинг поставщиков." });
+    }
+  });
+
+  api.post("/api/telegram/monitor/config", (req, res) => {
+    try {
+      const username = normalizeSupplierName(req.body?.username);
+      const database = readCurrentDatabase();
+      const supplier = database.suppliers.find((item) => normalizeSupplierName(item.username) === username);
+      if (!supplier) return res.status(404).json({ error: "Поставщик не найден в каталоге." });
+      const command = String(req.body?.command || "/start").trim().slice(0, 128) || "/start";
+      if (command.length > 128 || command.includes("\n")) return res.status(400).json({ error: "Команда слишком длинная или содержит перенос строки." });
+      const interval = Number(req.body?.intervalMinutes);
+      supplier.monitorEnabled = req.body?.enabled !== false;
+      supplier.monitorCommand = command;
+      supplier.monitorIntervalMinutes = Number.isFinite(interval) ? Math.max(5, Math.min(1440, Math.floor(interval))) : 15;
+      persistCurrentDatabase(database);
+      res.json({ ok: true, supplier: {
+        username: supplier.username,
+        monitorEnabled: supplier.monitorEnabled,
+        monitorCommand: supplier.monitorCommand,
+        monitorIntervalMinutes: supplier.monitorIntervalMinutes
+      }});
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось сохранить параметры мониторинга." });
     }
   });
 
@@ -294,6 +552,7 @@ export async function startServer({
     host,
     databaseFile,
     close: async () => {
+      if (monitorTimer) clearInterval(monitorTimer);
       await telegram.shutdown();
       await new Promise((resolve, reject) => {
         httpServer.close((error) => {

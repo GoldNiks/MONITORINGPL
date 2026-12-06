@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Bot, Check, LoaderCircle, RefreshCw, Send, ShieldCheck, Unplug } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, Bot, Check, Clock3, LoaderCircle, RefreshCw, Send, ShieldCheck, Unplug } from "lucide-react";
 
 async function readJson(response) {
   const payload = await response.json().catch(() => ({}));
@@ -7,45 +7,75 @@ async function readJson(response) {
   return payload;
 }
 
-function explainTelegramError(value) {
-  const message = String(value || "");
-  if (/USER_BOT_TO_BOT_DISABLED|bot.?to.?bot.*disabled/i.test(message)) {
-    return "Telegram отклонил личное сообщение. Включи Bot-to-Bot Communication у собственного бота и у поставщика.";
-  }
-  if (/webhook|can't use getUpdates/i.test(message)) {
-    return "У бота активен webhook. Для опроса в AI Shop Hub нужно отключить webhook: Telegram не разрешает одновременно getUpdates и webhook.";
-  }
-  return message;
+const api = async (path, body) => readJson(await fetch(path, {
+  method: body === undefined ? "GET" : "POST",
+  ...(body === undefined ? {} : {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  })
+}));
+
+function formatDate(value) {
+  if (!value) return "ещё не проверялся";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("ru-RU");
 }
 
 export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
-  const [status, setStatus] = useState({ connected: false, polling: false, botUsername: null, lastError: "" });
+  const [status, setStatus] = useState({
+    connected: false, connecting: false, loginStep: "", accountName: null, accountUsername: null, lastError: ""
+  });
+  const [monitorRows, setMonitorRows] = useState([]);
   const [messages, setMessages] = useState([]);
-  const [token, setToken] = useState("");
   const [selectedUsername, setSelectedUsername] = useState("");
+  const [apiId, setApiId] = useState("");
+  const [apiHash, setApiHash] = useState("");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
+  const [emailCode, setEmailCode] = useState("");
   const [draft, setDraft] = useState("");
+  const [settings, setSettings] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [lastRun, setLastRun] = useState("");
 
   const refresh = useCallback(async () => {
     try {
-      const messageQuery = new URLSearchParams({ limit: "100" });
-      if (selectedUsername) messageQuery.set("username", selectedUsername);
-      const [statusPayload, messagesPayload] = await Promise.all([
-        fetch("/api/telegram/status").then(readJson),
-        fetch("/api/telegram/messages?" + messageQuery.toString()).then(readJson)
+      const [statusPayload, monitorPayload, messagePayload] = await Promise.all([
+        api("/api/telegram/status"),
+        api("/api/telegram/monitor/status"),
+        api("/api/telegram/messages?" + new URLSearchParams({ username: selectedUsername, limit: "50" }).toString())
       ]);
       setStatus(statusPayload.status);
-      setMessages(Array.isArray(messagesPayload.messages) ? messagesPayload.messages : []);
+      const rows = Array.isArray(monitorPayload.suppliers) ? monitorPayload.suppliers : [];
+      setMonitorRows(rows);
+      setMessages(Array.isArray(messagePayload.messages) ? messagePayload.messages : []);
+      setSettings((current) => {
+        const next = { ...current };
+        for (const supplier of rows) {
+          if (!next[supplier.username]) {
+            next[supplier.username] = {
+              enabled: supplier.monitorEnabled,
+              command: supplier.monitorCommand || "/start",
+              intervalMinutes: String(supplier.monitorIntervalMinutes || 15)
+            };
+          }
+        }
+        return next;
+      });
     } catch (refreshError) {
-      setError(explainTelegramError(refreshError.message || "Не удалось получить состояние Telegram."));
+      setError(refreshError.message || "Не удалось обновить состояние Telegram.");
     }
   }, [selectedUsername]);
 
   useEffect(() => {
     if (!selectedUsername && suppliers[0]?.username) {
       setSelectedUsername(String(suppliers[0].username).replace(/^@/, "").toLowerCase());
-    } else if (selectedUsername && !suppliers.some((supplier) => supplier.username?.toLowerCase() === selectedUsername)) {
+    } else if (selectedUsername && !suppliers.some((supplier) =>
+      String(supplier.username || "").replace(/^@/, "").toLowerCase() === selectedUsername
+    )) {
       setSelectedUsername(String(suppliers[0]?.username || "").replace(/^@/, "").toLowerCase());
     }
   }, [suppliers, selectedUsername]);
@@ -53,157 +83,247 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
   useEffect(() => {
     let active = true;
     const run = async () => {
-      if (!active) return;
-      await refresh();
+      if (active) await refresh();
     };
     void run();
-    const timer = window.setInterval(run, 3000);
+    const timer = window.setInterval(run, 2500);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
   }, [refresh]);
 
-  const connect = async (event) => {
+  const startLogin = async (event) => {
     event.preventDefault();
-    if (!token.trim()) return setError("Вставь токен собственного Telegram-бота.");
+    if (!apiId.trim() || !apiHash.trim() || !phone.trim()) {
+      setError("Заполни API ID, API Hash и номер Telegram.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      const payload = await readJson(await fetch("/api/telegram/connect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: token.trim() })
-      }));
-      setStatus(payload.status);
-      setToken("");
-      onToast("Telegram-бот подключён: @" + payload.status.botUsername);
+      const result = await api("/api/telegram/login/start", { apiId: apiId.trim(), apiHash: apiHash.trim(), phone: phone.trim() });
+      setStatus(result.status);
       await refresh();
-    } catch (connectError) {
-      setError(explainTelegramError(connectError.message || "Не удалось подключить Telegram-бота."));
+    } catch (loginError) {
+      setError(loginError.message || "Не удалось начать вход в Telegram.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitChallenge = async (event, endpoint, value, clear) => {
+    event.preventDefault();
+    if (!String(value || "").trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api(endpoint, value);
+      setStatus(result.status);
+      clear("");
+      await refresh();
+    } catch (challengeError) {
+      setError(challengeError.message || "Telegram не принял подтверждение.");
+      await refresh();
     } finally {
       setBusy(false);
     }
   };
 
   const disconnect = async () => {
-    if (!window.confirm("Отключить Telegram-бота и удалить сохранённый токен из приложения?")) return;
+    if (!window.confirm("Отключить Telegram-аккаунт и удалить зашифрованную сессию из приложения?")) return;
     setBusy(true);
     setError("");
     try {
-      const payload = await readJson(await fetch("/api/telegram/disconnect", { method: "POST" }));
-      setStatus(payload.status);
+      const result = await api("/api/telegram/disconnect", {});
+      setStatus(result.status);
       setMessages([]);
-      onToast("Telegram-бот отключён.");
+      onToast("Telegram-аккаунт отключён.");
     } catch (disconnectError) {
-      setError(explainTelegramError(disconnectError.message || "Не удалось отключить Telegram."));
+      setError(disconnectError.message || "Не удалось отключить Telegram.");
     } finally {
       setBusy(false);
     }
   };
 
-  const send = async (event, textOverride) => {
-    event?.preventDefault?.();
-    const text = String(textOverride ?? draft).trim();
-    if (!selectedUsername) return setError("Сначала добавь поставщика в список площадок.");
-    if (!text) return;
+  const runMonitor = async () => {
+    setBusy(true);
+    setError("");
+    setLastRun("Опрос поставщиков запущен…");
+    try {
+      const result = await api("/api/telegram/monitor/run", {});
+      const message = "Запрос отправлен: " + result.scanned + ", пропущено по расписанию: " + result.skipped;
+      setLastRun(message);
+      onToast(message);
+      await refresh();
+    } catch (monitorError) {
+      setError(monitorError.message || "Не удалось запустить мониторинг.");
+      setLastRun("");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveSettings = async (supplier) => {
+    const value = settings[supplier.username] || {};
     setBusy(true);
     setError("");
     try {
-      await readJson(await fetch("/api/telegram/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: selectedUsername, text })
-      }));
+      await api("/api/telegram/monitor/config", {
+        username: supplier.username,
+        enabled: value.enabled !== false,
+        command: value.command || "/start",
+        intervalMinutes: value.intervalMinutes || "15"
+      });
+      onToast("Параметры опроса @" + supplier.username + " сохранены.");
+      await refresh();
+    } catch (saveError) {
+      setError(saveError.message || "Не удалось сохранить параметры поставщика.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendManual = async (event) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || !selectedUsername) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/telegram/send", { username: selectedUsername, text });
       setDraft("");
       await refresh();
     } catch (sendError) {
-      setError(explainTelegramError(sendError.message || "Не удалось отправить сообщение поставщику."));
+      setError(sendError.message || "Не удалось отправить команду поставщику.");
     } finally {
       setBusy(false);
     }
   };
 
-  const visibleMessages = messages
-    .filter((message) => message.supplierUsername === selectedUsername)
-    .slice(-60);
+  const selectedSupplier = useMemo(
+    () => monitorRows.find((supplier) => supplier.username === selectedUsername) || null,
+    [monitorRows, selectedUsername]
+  );
+  const challenge = status.loginStep || "";
 
   return <div className="telegram-panel">
     <section className="telegram-connect-card">
       <div className="telegram-connect-head">
         <span className="telegram-icon"><Bot size={17} /></span>
-        <div><b>Подключение Telegram</b><small>{status.connected ? "Бот @" + status.botUsername : "Собственный бот для обмена сообщениями с поставщиками"}</small></div>
-        <span className={"telegram-state " + (status.lastError ? "fault" : status.connected && status.polling ? "online" : "")}>{status.lastError ? "Ошибка" : status.connected ? (status.polling ? "На связи" : "Подключён") : "Не подключён"}</span>
+        <div>
+          <b>Telegram-аккаунт</b>
+          <small>{status.connected
+            ? (status.accountName || "Личный аккаунт") + (status.accountUsername ? " · @" + status.accountUsername : "")
+            : "Подключение обычного аккаунта через MTProto, не через BotFather"}</small>
+        </div>
+        <span className={"telegram-state " + (status.lastError ? "fault" : status.connected ? "online" : "")}>
+          {status.lastError ? "Ошибка" : status.connected ? "Подключён" : status.connecting ? "Вход…" : "Не подключён"}
+        </span>
       </div>
-      {!status.connected ? <form className="telegram-token-form" onSubmit={connect}>
-        <input type="password" autoComplete="new-password" spellCheck="false" value={token} onChange={(event) => setToken(event.target.value)} placeholder="Токен бота от @BotFather" aria-label="Токен собственного Telegram-бота" />
-        <button className="primary" type="submit" disabled={busy}>{busy ? <LoaderCircle size={13} className="telegram-spin" /> : <ShieldCheck size={13} />} Подключить</button>
-      </form> : <div className="telegram-connected-actions">
-        <span><Check size={13} /> Токен проверен через getMe и хранится в зашифрованном виде</span>
+
+      {!status.connected && (!challenge || challenge === "error") && <form className="form telegram-login-form" onSubmit={startLogin}>
+        <div className="telegram-login-info">
+          <ShieldCheck size={15} />
+          <span>API ID и API Hash получаются для твоего Telegram-аккаунта в <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">my.telegram.org/apps</a>. Сессия хранится локально в Windows DPAPI.</span>
+        </div>
+        <div className="two-fields">
+          <label className="field"><span>API ID</span><input value={apiId} onChange={(event) => setApiId(event.target.value)} inputMode="numeric" placeholder="Например, 12345678" /></label>
+          <label className="field"><span>API Hash</span><input value={apiHash} onChange={(event) => setApiHash(event.target.value)} autoComplete="off" placeholder="32 символа" /></label>
+        </div>
+        <label className="field"><span>Номер телефона Telegram</span><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+79990000000" autoComplete="tel" /></label>
+        <div className="form-actions"><button className="primary" type="submit" disabled={busy}>{busy ? <LoaderCircle size={13} /> : <ShieldCheck size={13} />} Подключить аккаунт</button></div>
+      </form>}
+
+      {challenge === "code" && <form className="telegram-token-form" onSubmit={(event) => submitChallenge(event, "/api/telegram/login/code", { code }, setCode)}>
+        <input autoFocus value={code} onChange={(event) => setCode(event.target.value)} placeholder="Код из Telegram" autoComplete="one-time-code" />
+        <button className="primary" disabled={busy}>Подтвердить</button>
+      </form>}
+      {challenge === "password" && <form className="telegram-token-form" onSubmit={(event) => submitChallenge(event, "/api/telegram/login/password", { password }, setPassword)}>
+        <input autoFocus type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Пароль двухэтапной проверки" autoComplete="current-password" />
+        <button className="primary" disabled={busy}>Подтвердить</button>
+      </form>}
+      {challenge === "email" && <form className="telegram-token-form" onSubmit={(event) => submitChallenge(event, "/api/telegram/login/email", { email }, setEmail)}>
+        <input autoFocus type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Электронная почта" autoComplete="email" />
+        <button className="primary" disabled={busy}>Продолжить</button>
+      </form>}
+      {challenge === "email_code" && <form className="telegram-token-form" onSubmit={(event) => submitChallenge(event, "/api/telegram/login/email-code", { code: emailCode }, setEmailCode)}>
+        <input autoFocus value={emailCode} onChange={(event) => setEmailCode(event.target.value)} placeholder="Код из письма" autoComplete="one-time-code" />
+        <button className="primary" disabled={busy}>Подтвердить</button>
+      </form>}
+      {challenge === "authorizing" && <div className="telegram-connected-actions"><span><LoaderCircle size={13} className="telegram-spin" /> Telegram проверяет данные входа…</span></div>}
+      {status.connected && <div className="telegram-connected-actions">
+        <span><Check size={13} /> Обычный аккаунт подключён. Сессия зашифрована локально.</span>
         <button type="button" onClick={disconnect} disabled={busy}><Unplug size={13} /> Отключить</button>
       </div>}
-      {status.lastError && <div className="telegram-inline-error">{explainTelegramError(status.lastError)}</div>}
+      {status.lastError && <div className="telegram-inline-error">{status.lastError}</div>}
     </section>
 
     <div className="telegram-requirement">
       <AlertCircle size={15} />
-      <div><b>Важно: ограничение Telegram</b><span>Создай своего бота через @BotFather и включи Bot-to-Bot Communication у обоих ботов. Обычные кнопки ответа поставщика появятся под сообщением и их можно отправить отсюда. Inline-кнопки оплаты и callback требуют действия человека в Telegram или отдельной интеграции.</span></div>
+      <div><b>Как работает опрос</b><span>Приложение обращается к каждому добавленному Telegram-боту от имени твоего аккаунта, отправляет команду и проходит только явно распознанные кнопки каталога, цен и остатков. Кнопки покупки, оплаты, баланса и пополнения не нажимаются автоматически.</span></div>
+    </div>
+    <div className="telegram-security-warning">
+      <AlertCircle size={14} />
+      Telegram может ограничивать аккаунты за автоматизированные действия. Запросы отправляются последовательно с паузой и учитывают FLOOD_WAIT; не ставь слишком частый интервал. Используй аккаунт на свой риск и только для поставщиков, с которыми у тебя есть доступ к переписке.
     </div>
 
     <section className="telegram-chat-card">
       <div className="telegram-chat-head">
-        <div><b>Переписка с поставщиком</b><small>Показываются текстовые сообщения от подключённых ботов</small></div>
+        <div><b>Автоматический мониторинг поставщиков</b><small>Проверка по расписанию и обновление общей таблицы товаров</small></div>
         <button type="button" onClick={() => void refresh()} title="Обновить"><RefreshCw size={13} /></button>
       </div>
-      <div className="telegram-chat-tools">
-        <select value={selectedUsername} onChange={(event) => setSelectedUsername(event.target.value)} aria-label="Поставщик Telegram">
-          {suppliers.map((supplier) => <option value={String(supplier.username).replace(/^@/, "").toLowerCase()} key={supplier.id}>{supplier.name} · @{supplier.username}</option>)}
-        </select>
-        <button type="button" disabled={!status.connected || !selectedUsername || busy} onClick={() => void send(null, "/start")}>Отправить /start</button>
+      <div className="telegram-monitor-toolbar">
+        <div className="telegram-monitor-summary"><Clock3 size={14} /><span>Интервал по умолчанию: 15 минут · Последние ответы обновляют каталог автоматически</span></div>
+        <button type="button" className="telegram-monitor-run" onClick={() => void runMonitor()} disabled={!status.connected || busy}>
+          {busy ? <LoaderCircle size={13} className="telegram-spin" /> : <RefreshCw size={13} />} Проверить все сейчас
+        </button>
       </div>
-      <div className="telegram-messages">
-        {!visibleMessages.length ? <div className="telegram-empty">{status.connected ? "Сообщений пока нет. Отправь /start или команду поставщику." : "Подключи собственного Telegram-бота, чтобы начать обмен."}</div> : visibleMessages.map((message) => {
-          const replyKeyboard = message.direction === "incoming" && Array.isArray(message.replyMarkup?.keyboard)
-            ? message.replyMarkup.keyboard
-            : null;
-          const inlineKeyboard = message.direction === "incoming" && Array.isArray(message.replyMarkup?.inline_keyboard)
-            ? message.replyMarkup.inline_keyboard
-            : null;
-          return <div className={"telegram-message " + message.direction} key={message.id}>
-            <div className="telegram-message-meta"><span>{message.direction === "outgoing" ? "Вы → @" + message.supplierUsername : "@" + message.supplierUsername}</span><time>{new Date(message.createdAt).toLocaleString("ru-RU")}</time></div>
-            <div className="telegram-message-text">{message.text}</div>
-            {replyKeyboard?.length > 0 && <div className="telegram-reply-keyboard">
-              <small>Кнопки ответа поставщика</small>
-              {replyKeyboard.map((row, rowIndex) => <div className="telegram-keyboard-row" key={rowIndex}>
-                {row.map((button, buttonIndex) => {
-                  const label = String(button?.text || "").trim();
-                  const requiresUserAction = Boolean(
-                    button?.request_contact || button?.request_location || button?.request_poll ||
-                    button?.request_users || button?.request_chat || button?.request_user ||
-                    button?.request_managed_bot || button?.request_business_connection ||
-                    button?.request_write_access || button?.request_wallet || button?.web_app
-                  );
-                  return <button type="button" key={buttonIndex} disabled={!status.connected || busy || !label || requiresUserAction}
-                    title={requiresUserAction ? "Эту кнопку должен нажать человек в Telegram." : "Отправить поставщику: " + label}
-                    onClick={() => void send(null, label)}>{label || "Кнопка"}</button>;
-                })}
-              </div>)}
-            </div>}
-            {inlineKeyboard?.length > 0 && <div className="telegram-inline-keyboard">
-              <small>Inline-кнопки требуют callback от пользователя в Telegram. Здесь они показаны только для чтения.</small>
-              {inlineKeyboard.map((row, rowIndex) => <div className="telegram-keyboard-row" key={rowIndex}>
-                {row.map((button, buttonIndex) => <span className="telegram-inline-key" key={buttonIndex}>{button?.text || "Кнопка"}</span>)}
-              </div>)}
-            </div>}
+      {lastRun && <div className="telegram-monitor-result">{lastRun}</div>}
+      <div className="telegram-supplier-monitors">
+        {!monitorRows.length ? <div className="telegram-empty">Добавь поставщиков в левом списке площадок — они появятся здесь.</div> : monitorRows.map((supplier) => {
+          const value = settings[supplier.username] || {
+            enabled: supplier.monitorEnabled, command: supplier.monitorCommand || "/start",
+            intervalMinutes: String(supplier.monitorIntervalMinutes || 15)
+          };
+          return <div className="telegram-supplier-monitor" key={supplier.id}>
+            <div className="telegram-monitor-title">
+              <div><b>{supplier.name}</b><small>@{supplier.username}</small></div>
+              <span className={supplier.lastMonitorError ? "fault" : supplier.lastMonitorUpdatedAt ? "updated" : ""}>{supplier.lastMonitorStatus}</span>
+            </div>
+            <div className="telegram-monitor-fields">
+              <label><span>Команда запуска каталога</span><input value={value.command} onChange={(event) => setSettings((current) => ({ ...current, [supplier.username]: { ...value, command: event.target.value } }))} placeholder="/start" /></label>
+              <label><span>Интервал, мин.</span><input type="number" min="5" max="1440" value={value.intervalMinutes} onChange={(event) => setSettings((current) => ({ ...current, [supplier.username]: { ...value, intervalMinutes: event.target.value } }))} /></label>
+              <label className="telegram-monitor-toggle"><input type="checkbox" checked={value.enabled !== false} onChange={(event) => setSettings((current) => ({ ...current, [supplier.username]: { ...value, enabled: event.target.checked } }))} /><span>Опрос включён</span></label>
+              <button type="button" onClick={() => void saveSettings(supplier)} disabled={busy}>Сохранить</button>
+              <button type="button" onClick={() => { setSelectedUsername(supplier.username); void api("/api/telegram/monitor/run", { username: supplier.username }).then(() => refresh()).catch((runError) => setError(runError.message)); }} disabled={!status.connected || busy}>Проверить</button>
+            </div>
+            <div className="telegram-monitor-meta">
+              <span>Последний запрос: {formatDate(supplier.lastMonitorRequestedAt)}</span>
+              <span>Распознано товаров: {supplier.lastMonitorParsedCount || 0}</span>
+            </div>
+            {supplier.lastMonitorError && <div className="telegram-inline-error">{supplier.lastMonitorError}</div>}
           </div>;
         })}
       </div>
-      <form className="telegram-compose" onSubmit={send}>
-        <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4096} placeholder="Команда или сообщение поставщику..." disabled={!status.connected || !selectedUsername} />
+      <div className="telegram-chat-tools">
+        <select value={selectedUsername} onChange={(event) => setSelectedUsername(event.target.value)} aria-label="Поставщик Telegram">
+          {monitorRows.map((supplier) => <option value={supplier.username} key={supplier.id}>{supplier.name} · @{supplier.username}</option>)}
+        </select>
+        <span>{selectedSupplier?.lastMonitorStatus || ""}</span>
+      </div>
+      <div className="telegram-messages">
+        {!messages.length ? <div className="telegram-empty">Здесь появятся ответы Telegram-поставщика. Распознанные цены и остатки попадут в общий каталог.</div> : messages.slice(-24).map((message) => <div className={"telegram-message " + message.direction} key={message.id}>
+          <div className="telegram-message-meta"><span>{message.direction === "outgoing" ? "Запрос → @" + message.supplierUsername : "@" + message.supplierUsername}</span><time>{formatDate(message.createdAt)}</time></div>
+          <div className="telegram-message-text">{message.text}</div>
+        </div>)}
+      </div>
+      <form className="telegram-compose" onSubmit={sendManual}>
+        <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4096} placeholder="Дополнительная команда поставщику…" disabled={!status.connected || !selectedUsername} />
         <button type="submit" disabled={!status.connected || !selectedUsername || !draft.trim() || busy} title="Отправить"><Send size={14} /></button>
       </form>
     </section>
     {error && <div className="telegram-error">{error}<button type="button" onClick={() => setError("")}>×</button></div>}
-    <div className="telegram-footnote">Поддерживаются текстовые команды и обычные reply-клавиатуры поставщика. Inline-кнопки с callback, каталог, остатки, баланс и реальные закупки не синхронизируются без API или отдельного протокола поставщика.</div>
+    <div className="telegram-footnote">Данные с явной ценой в ₽ и распознанным названием автоматически создают или обновляют товар. Неизвестный формат ответа сохраняется в истории, но не подменяет цену или остаток догадкой.</div>
   </div>;
 }

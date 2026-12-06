@@ -86,6 +86,7 @@ export default function App() {
   const fileRef = useRef(null);
   const searchRef = useRef(null);
   const saveQueueRef = useRef(Promise.resolve());
+  const backendUpdatedAtRef = useRef("");
 
   useEffect(() => {
     let active = true;
@@ -99,6 +100,7 @@ export default function App() {
         const validationError = validateDatabase(database);
         if (validationError) throw new Error("Сохранённая база повреждена: " + validationError);
         if (active) {
+          backendUpdatedAtRef.current = payload.updatedAt || "";
           // A pending local snapshot means the previous save did not receive confirmation.
           // Restore it instead of silently overwriting it with an older SQLite snapshot.
           setDb(localBackup.pending ? localBackup.database : database);
@@ -166,6 +168,7 @@ export default function App() {
       task
         .then((payload) => {
           if (!active) return;
+          backendUpdatedAtRef.current = payload.updatedAt || backendUpdatedAtRef.current;
           try {
             const current = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
             if (current?.revision === revision) {
@@ -195,6 +198,31 @@ export default function App() {
       window.clearTimeout(timer);
     };
   }, [db, databaseReady, canWriteDatabase]);
+
+  useEffect(() => {
+    if (!databaseReady || !canWriteDatabase) return;
+    let active = true;
+    const syncCatalog = async () => {
+      if (!active || !saved) return;
+      try {
+        const response = await fetch("/api/database");
+        if (!response.ok) return;
+        const payload = await response.json();
+        if (!payload?.updatedAt || payload.updatedAt === backendUpdatedAtRef.current) return;
+        const nextDatabase = normalizeLegacyDatabase(payload.database);
+        if (validateDatabase(nextDatabase)) return;
+        backendUpdatedAtRef.current = payload.updatedAt;
+        setDb(nextDatabase);
+      } catch (error) {
+        console.warn("Could not sync Telegram catalog updates:", error);
+      }
+    };
+    const timer = window.setInterval(syncCatalog, 2200);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [databaseReady, canWriteDatabase, saved]);
 
   useEffect(() => {
     const keyHandler = (e) => {
@@ -452,7 +480,7 @@ export default function App() {
                 <span className="offer-product"><span className="offer-logo">{category.includes("Claude") ? "✳" : category.includes("Gemini") ? "✦" : category.includes("ChatGPT") ? "◎" : category.includes("Apple") ? "●" : "◈"}</span><span><strong>{offer.title}</strong><small>{offer.subtitle || offer.kind}</small></span></span>
                 <span className="offer-supplier"><i>{supplier?.name?.slice(0, 1) || "?"}</i>{supplier?.name || "—"}{supplier?.apiEnabled && offer.apiAvailable && <Zap size={10} className="bolt" />}</span>
                 <strong className={"offer-price " + (offer.price <= 100 ? "green" : "")}>{money(offer.price)}</strong>
-                <span className={"offer-stock " + (!hasPurchasableStock(offer) || Number(offer.stock) <= 5 ? "low" : "")}>{offer.stock}</span>
+                <span className={"offer-stock " + (!hasPurchasableStock(offer) || Number(offer.stock) <= 5 ? "low" : "")}>{["unknown", "price_only"].includes(offer.stockStatus) ? "—" : offer.stock}</span>
               </button>;
             })}
           </section>)}

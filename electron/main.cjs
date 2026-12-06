@@ -315,20 +315,20 @@ if (!gotSingleInstanceLock) {
       fs.mkdirSync(userDataDirectory, { recursive: true });
       const databaseFile = path.join(userDataDirectory, "supplier-hub.sqlite");
       const telegramSecretsDirectory = path.join(userDataDirectory, "secrets");
-      const telegramTokenFile = path.join(telegramSecretsDirectory, "telegram-bot-token.bin");
-      const telegramTokenStore = {
+      const telegramAccountFile = path.join(telegramSecretsDirectory, "telegram-account-session.bin");
+      const telegramAccountStore = {
         load: () => {
-          if (!fs.existsSync(telegramTokenFile)) return null;
-          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram.");
-          return safeStorage.decryptString(fs.readFileSync(telegramTokenFile));
+          if (!fs.existsSync(telegramAccountFile)) return null;
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище Telegram-сессии.");
+          return safeStorage.decryptString(fs.readFileSync(telegramAccountFile));
         },
         save: (value) => {
-          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram.");
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище Telegram-сессии.");
           fs.mkdirSync(telegramSecretsDirectory, { recursive: true });
-          fs.writeFileSync(telegramTokenFile, safeStorage.encryptString(value));
+          fs.writeFileSync(telegramAccountFile, safeStorage.encryptString(String(value)));
         },
         clear: () => {
-          fs.rmSync(telegramTokenFile, { force: true });
+          fs.rmSync(telegramAccountFile, { force: true });
         }
       };
 
@@ -338,7 +338,7 @@ if (!gotSingleInstanceLock) {
         port: app.isPackaged ? PACKAGED_API_PORT : 3001,
         databaseFile,
         serveStatic: app.isPackaged,
-        telegramTokenStore
+        telegramAccountStore
       });
       log("Local API started", { host: apiServer.host, port: apiServer.port });
 
