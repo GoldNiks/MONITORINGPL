@@ -22,8 +22,8 @@ function parseNumeric(value) {
 function cleanTitle(value) {
   return String(value || "")
     .replace(/^\s*(?:[•·▪▫\-–—]|\d{1,3}[.)])\s*/, "")
-    .replace(/\b(?:цена|стоимость|price)\s*[:=].*$/i, "")
-    .replace(/\b(?:остат(?:ок|ки)|в наличии|доступно|количество|stock|quantity|qty)\s*[:=–—-]?.*$/i, "")
+    .replace(/(?:цена|стоимость|price)\s*[:=].*$/i, "")
+    .replace(/(?:остат(?:ок|ки)|в наличии|доступно|количество|stock|quantity|qty)\s*[:=–—-]?.*$/i, "")
     .replace(/[|;,]\s*$/, "")
     .replace(/\s*[|;]\s*$/, "")
     .replace(/[\s:–—-]+$/, "")
