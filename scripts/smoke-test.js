@@ -39,7 +39,7 @@ async function stopServer(process) {
   });
 }
 
-async function waitForServer(process) {
+async function waitForServer(process, { allowUnhealthy = false } = {}) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     if (process.exitCode !== null) {
       throw new Error("Server exited before becoming ready. Logs:\n" + output);
@@ -50,7 +50,7 @@ async function waitForServer(process) {
       const port = Number(match[1]);
       try {
         const response = await fetch(`http://127.0.0.1:${port}/api/health`);
-        if (response.ok) return port;
+        if (response.ok || (allowUnhealthy && response.status === 503)) return port;
       } catch {}
     }
     await delay(200);
@@ -194,7 +194,7 @@ try {
   damagedDb.close();
 
   child = startServer();
-  port = await waitForServer(child);
+  port = await waitForServer(child, { allowUnhealthy: true });
   const unhealthy = await fetch(`http://127.0.0.1:${port}/api/health`);
   assert.equal(unhealthy.status, 503, "Health must detect damaged SQLite JSON");
   const repair = await saveDatabase(port, changed);
