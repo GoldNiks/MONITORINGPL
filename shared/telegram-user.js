@@ -22,7 +22,8 @@ function markupForUi(markup) {
   if (!markup || !Array.isArray(markup.rows)) return null;
   const rows = markup.rows.map((row) => (row.buttons || []).map((button) => ({
     text: String(button.text || "").slice(0, 100),
-    type: String(button.className || button.constructor?.name || "button")
+    type: String(button.className || button.constructor?.name || "button"),
+    hasCallback: Boolean(button.data)
   })));
   const className = String(markup.className || markup.constructor?.name || "");
   return /Inline/i.test(className)
@@ -40,6 +41,7 @@ export function createTelegramUserConnector({
 } = {}) {
   let client = null;
   let account = null;
+  let telegramApi = null;
   let loginTask = null;
   let pendingLoginClient = null;
   let currentCodeInput = null;
@@ -271,6 +273,7 @@ export function createTelegramUserConnector({
     const me = await telegramClient.getMe();
     if (!me || me.bot) throw new Error("Telegram вернул бота вместо обычного пользовательского аккаунта.");
     client = telegramClient;
+    telegramApi = libraries.Api;
     account = {
       apiId: Number(credentials.apiId),
       apiHash: String(credentials.apiHash),
@@ -464,6 +467,7 @@ export function createTelegramUserConnector({
       }
       client = null;
       account = null;
+      telegramApi = null;
       lastError = error?.message || "Не удалось восстановить Telegram-сессию.";
       await onStatus(state());
       return state();
@@ -501,6 +505,56 @@ export function createTelegramUserConnector({
     return { supplierUsername: username, command, requestedAt: new Date().toISOString() };
   }
 
+  async function clickButton(usernameValue, messageIdValue, rowIndexValue, buttonIndexValue) {
+    if (!client || !account || !telegramApi) throw new Error("Сначала подключи обычный Telegram-аккаунт.");
+    const username = normalizeUsername(usernameValue);
+    const messageId = Number(messageIdValue);
+    const rowIndex = Number(rowIndexValue);
+    const buttonIndex = Number(buttonIndexValue);
+    if (!Number.isSafeInteger(messageId) || messageId < 1) throw new Error("Некорректный ID Telegram-сообщения.");
+    if (!Number.isSafeInteger(rowIndex) || rowIndex < 0 || rowIndex > 100) throw new Error("Некорректный ряд кнопки.");
+    if (!Number.isSafeInteger(buttonIndex) || buttonIndex < 0 || buttonIndex > 50) throw new Error("Некорректный номер кнопки.");
+
+    const peer = await client.getInputEntity("@" + username);
+    const result = await client.getMessages(peer, { ids: messageId });
+    const sourceMessage = Array.isArray(result) ? result[0] : result;
+    if (!sourceMessage || Number(sourceMessage.id) !== messageId) {
+      throw new Error("Исходное сообщение с этой кнопкой больше недоступно в Telegram.");
+    }
+    const button = sourceMessage.replyMarkup?.rows?.[rowIndex]?.buttons?.[buttonIndex];
+    if (!button) throw new Error("Кнопка больше не существует в этом сообщении.");
+
+    const label = String(button.text || "").trim();
+    if (!label) throw new Error("У кнопки нет текстовой подписи.");
+    let actionResult;
+    if (button.data) {
+      actionResult = await runTelegramAction(() => client.invoke(new telegramApi.messages.GetBotCallbackAnswer({
+        peer,
+        msgId: messageId,
+        data: button.data
+      })));
+    } else {
+      const buttonType = String(button.className || button.constructor?.name || "");
+      if (!/^KeyboardButton$/.test(buttonType)) {
+        throw new Error("Это внешняя ссылка или специальная Telegram-кнопка. Открой её непосредственно в Telegram.");
+      }
+      actionResult = await runTelegramAction(() => client.sendMessage("@" + username, { message: label }));
+    }
+
+    const createdAt = new Date().toISOString();
+    await onMessage({
+      direction: "outgoing",
+      supplierUsername: username,
+      messageId: Number(actionResult?.id) || null,
+      text: label,
+      replyMarkup: null,
+      createdAt
+    });
+    lastMessageAt = createdAt;
+    await persistSession();
+    return { supplierUsername: username, messageId, text: label, createdAt, callback: Boolean(button.data) };
+  }
+
   async function disconnect({ clearStore = false } = {}) {
     const inputs = [currentCodeInput, currentPasswordInput, currentEmailInput, currentEmailCodeInput];
     for (const input of inputs) {
@@ -512,6 +566,7 @@ export function createTelegramUserConnector({
     client = null;
     pendingLoginClient = null;
     account = null;
+    telegramApi = null;
     loginTask = null;
     currentCodeInput = currentPasswordInput = currentEmailInput = currentEmailCodeInput = null;
     loginStep = "";
@@ -543,6 +598,7 @@ export function createTelegramUserConnector({
     }
     client = null;
     account = null;
+    telegramApi = null;
     pendingLoginClient = null;
     loginTask = null;
   }
@@ -556,6 +612,7 @@ export function createTelegramUserConnector({
     restore,
     sendMessage,
     scanSupplier,
+    clickButton,
     disconnect,
     shutdown,
     getStatus: state
