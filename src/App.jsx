@@ -20,13 +20,13 @@ const seedProducts = [
 ];
 
 const salesSeries = [
-  { day: "Пн", revenue: 1420, orders: 13 },
-  { day: "Вт", revenue: 1980, orders: 18 },
-  { day: "Ср", revenue: 1640, orders: 15 },
-  { day: "Чт", revenue: 2390, orders: 21 },
-  { day: "Пт", revenue: 2110, orders: 19 },
-  { day: "Сб", revenue: 2860, orders: 25 },
-  { day: "Вс", revenue: 3240, orders: 31 },
+  { day: "Пн", revenue: 2600, orders: 13 },
+  { day: "Вт", revenue: 3200, orders: 18 },
+  { day: "Ср", revenue: 2900, orders: 15 },
+  { day: "Чт", revenue: 3700, orders: 21 },
+  { day: "Пт", revenue: 3200, orders: 19 },
+  { day: "Сб", revenue: 4400, orders: 25 },
+  { day: "Вс", revenue: 4860, orders: 31 },
 ];
 
 const demoOrders = [
@@ -293,7 +293,7 @@ export default function App() {
                 <MetricCard title="Выручка" value="24 860 ₽" note="к предыдущим 7 дням" change="+18,6%" icon={Wallet} />
                 <MetricCard title="Заказы" value="142" note="к предыдущим 7 дням" change="+12,4%" icon={ShoppingBag} tone="blue" />
                 <MetricCard title="Средний чек" value="175 ₽" note="за выбранный период" change="+5,2%" icon={CreditCard} tone="green" />
-                <MetricCard title="Оценка магазина" value="—" note="нет данных Playerok" change="Не подключено" icon={ShieldCheck} tone="orange" />
+                <MetricCard title="Чистая прибыль" value="—" note="нужны себестоимость и комиссия" change="Нет расчёта" icon={Wallet} tone="orange" />
               </div>
 
               <div className="dashboard-grid">
