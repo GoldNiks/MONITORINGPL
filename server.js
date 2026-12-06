@@ -44,6 +44,7 @@ export async function startServer({
       supplier_username TEXT NOT NULL,
       message_id INTEGER,
       text TEXT NOT NULL,
+      reply_markup_json TEXT,
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_telegram_messages_username_id ON telegram_messages(supplier_username, id);
@@ -59,6 +60,24 @@ export async function startServer({
     )
   `);
 
+  // Upgrade databases created by 1.2.8 without losing existing Telegram history.
+  const telegramMessageColumns = sqlite.pragma("table_info(telegram_messages)");
+  if (!telegramMessageColumns.some((column) => column.name === "reply_markup_json")) {
+    sqlite.exec("ALTER TABLE telegram_messages ADD COLUMN reply_markup_json TEXT");
+  }
+  sqlite.exec(`
+    DELETE FROM telegram_messages
+    WHERE message_id IS NOT NULL
+      AND id NOT IN (
+        SELECT MAX(id)
+        FROM telegram_messages
+        WHERE message_id IS NOT NULL
+        GROUP BY direction, supplier_username, message_id
+      );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_telegram_messages_dedupe
+      ON telegram_messages(direction, supplier_username, message_id);
+  `);
+
   const readState = sqlite.prepare("SELECT payload, updated_at FROM app_state WHERE id = 1");
   const writeState = sqlite.prepare(`
     INSERT INTO app_state (id, payload, updated_at)
@@ -71,8 +90,21 @@ export async function startServer({
   }
 
 
-  const insertTelegramMessage = sqlite.prepare("INSERT INTO telegram_messages (direction, supplier_username, message_id, text, created_at) VALUES (?, ?, ?, ?, ?)");
-  const listTelegramMessages = sqlite.prepare("SELECT id, direction, supplier_username AS supplierUsername, message_id AS messageId, text, created_at AS createdAt FROM telegram_messages WHERE (? = '' OR supplier_username = ?) ORDER BY id DESC LIMIT ?");
+  const insertTelegramMessage = sqlite.prepare("INSERT OR IGNORE INTO telegram_messages (direction, supplier_username, message_id, text, reply_markup_json, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+  const pruneTelegramMessages = sqlite.prepare("DELETE FROM telegram_messages WHERE id NOT IN (SELECT id FROM telegram_messages ORDER BY id DESC LIMIT 5000)");
+  const saveTelegramMessage = sqlite.transaction((message) => {
+    const result = insertTelegramMessage.run(
+      message.direction,
+      message.username,
+      message.messageId,
+      message.text,
+      message.replyMarkupJson,
+      message.createdAt
+    );
+    if (result.changes) pruneTelegramMessages.run();
+    return result.changes;
+  });
+  const listTelegramMessages = sqlite.prepare("SELECT id, direction, supplier_username AS supplierUsername, message_id AS messageId, text, reply_markup_json AS replyMarkupJson, created_at AS createdAt FROM telegram_messages WHERE (? = '' OR supplier_username = ?) ORDER BY id DESC LIMIT ?");
   const readTelegramOffset = sqlite.prepare("SELECT last_update_id FROM telegram_state WHERE id = 1");
   const writeTelegramOffset = sqlite.prepare("UPDATE telegram_state SET last_update_id = ? WHERE id = 1");
   const telegram = createTelegramBotConnector({
@@ -85,7 +117,17 @@ export async function startServer({
     onMessage: async (message) => {
       const username = String(message.supplierUsername || "").replace(/^@/, "").toLowerCase();
       if (!/^[a-z0-9_]{5,32}$/.test(username)) return;
-      insertTelegramMessage.run(message.direction, username, message.messageId, String(message.text || "").slice(0, 4096), message.createdAt || new Date().toISOString());
+      const replyMarkupJson = message.replyMarkup && typeof message.replyMarkup === "object"
+        ? JSON.stringify(message.replyMarkup)
+        : null;
+      saveTelegramMessage({
+        direction: message.direction,
+        username,
+        messageId: Number.isSafeInteger(Number(message.messageId)) && Number(message.messageId) > 0 ? Number(message.messageId) : null,
+        text: String(message.text || "").slice(0, 4096),
+        replyMarkupJson: replyMarkupJson && replyMarkupJson.length <= 65536 ? replyMarkupJson : null,
+        createdAt: message.createdAt || new Date().toISOString()
+      });
     }
   });
 
@@ -120,7 +162,14 @@ export async function startServer({
     if (username && !/^[a-z0-9_]{5,32}$/.test(username)) {
       return res.status(400).json({ error: "Некорректный Telegram username." });
     }
-    const rows = listTelegramMessages.all(username, username, limit).reverse();
+    const rows = listTelegramMessages.all(username, username, limit).reverse().map((row) => {
+      let replyMarkup = null;
+      if (row.replyMarkupJson) {
+        try { replyMarkup = JSON.parse(row.replyMarkupJson); } catch {}
+      }
+      const { replyMarkupJson: _unused, ...message } = row;
+      return { ...message, replyMarkup };
+    });
     res.json({ messages: rows });
   });
 

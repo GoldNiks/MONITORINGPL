@@ -93,6 +93,7 @@ export function createTelegramBotConnector({
               supplierUsername: username,
               messageId: Number(message.message_id) || null,
               text,
+              replyMarkup: message.reply_markup && typeof message.reply_markup === "object" ? message.reply_markup : null,
               createdAt
             });
             lastMessageAt = createdAt;
@@ -108,6 +109,9 @@ export function createTelegramBotConnector({
       } catch (error) {
         if (stopped || error?.name === "AbortError") break;
         lastError = error?.message || "Не удалось получить обновления Telegram.";
+        // getUpdates cannot run while a webhook is configured, and repeated
+        // retries would only hammer Telegram. Stop and surface the exact issue.
+        if (error?.telegramCode === 409) break;
         await sleep(Math.max(pollRetryDelayMs, 2500));
       } finally {
         if (activeController === controller) activeController = null;
@@ -187,6 +191,7 @@ export function createTelegramBotConnector({
       supplierUsername: username,
       messageId: Number(sent?.message_id) || null,
       text,
+      replyMarkup: null,
       createdAt
     });
     lastMessageAt = createdAt;

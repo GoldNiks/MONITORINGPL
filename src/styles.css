@@ -68,3 +68,6 @@
 .telegram-footnote{color:#777781;font-size:8px;line-height:1.55}
 .telegram-spin{animation:telegram-spin 1s linear infinite}
 @keyframes telegram-spin{to{transform:rotate(360deg)}}
+
+
+.telegram-state.fault{color:#e39a9a;border-color:#603535;background:#2b1719}
