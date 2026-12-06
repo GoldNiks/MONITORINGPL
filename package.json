@@ -1,24 +1,68 @@
 {
-  "name": "supplier-market-hub",
+  "name": "ai-shop-hub",
+  "productName": "AI Shop Hub",
+  "version": "1.2.0",
   "private": true,
-  "version": "1.1.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
-    "dev": "concurrently -k -n API,WEB \"node server.js\" \"vite --host 127.0.0.1\"",
+    "dev:web": "vite --host 127.0.0.1",
+    "dev:desktop": "wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
+    "dev": "concurrently -k -n WEB,DESKTOP \"npm:dev:web\" \"npm:dev:desktop\"",
     "build": "vite build",
-    "start": "node server.js",
-    "test": "node scripts/smoke-test.js"
+    "test": "node scripts/smoke-test.js",
+    "dist:win": "npm run build && electron-builder --win nsis --x64",
+    "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",
-    "concurrently": "^9.1.2",
     "express": "^5.1.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@electron/electron": "npm:electron@45.6.1",
+    "@electron-builder": "npm:electron-builder@26.18.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^6.0.5"
+    "concurrently": "^9.1.2",
+    "cross-env": "^10.1.0",
+    "vite": "^6.0.5",
+    "wait-on": "^8.0.3"
+  },
+  "build": {
+    "appId": "com.goldniks.aishophub",
+    "productName": "AI Shop Hub",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server.js",
+      "package.json"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/better-sqlite3/**/*"
+    ],
+    "npmRebuild": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "AI-Shop-Hub-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AI Shop Hub"
+    }
   }
 }

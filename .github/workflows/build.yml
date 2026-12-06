@@ -1,17 +1,39 @@
-name: Build and test
+name: Build Windows desktop app
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  windows-installer:
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm install
-      - run: npm test
-      - run: npm run build
+          node-version: 24
+
+      - name: Install dependencies and rebuild native modules
+        run: npm install
+
+      - name: Test SQLite persistence
+        run: npm test
+
+      - name: Build Windows installer
+        run: npm run dist:win
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Shop-Hub-Windows-Installer
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 30

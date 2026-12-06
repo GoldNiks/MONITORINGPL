@@ -4,21 +4,14 @@ cd /d "%~dp0"
 
 where node >nul 2>nul
 if errorlevel 1 (
-  echo Node.js 22 or newer was not found.
-  echo Install Node.js LTS from https://nodejs.org/ and run this file again.
-  pause
-  exit /b 1
-)
-
-where npm >nul 2>nul
-if errorlevel 1 (
-  echo npm was not found. Reinstall Node.js with npm included.
+  echo Node.js 24 or newer was not found.
+  echo Install Node.js from https://nodejs.org/ and try again.
   pause
   exit /b 1
 )
 
 if not exist "node_modules" (
-  echo Installing project dependencies...
+  echo Installing development dependencies...
   call npm install
   if errorlevel 1 (
     echo Dependency installation failed.
@@ -27,6 +20,6 @@ if not exist "node_modules" (
   )
 )
 
-echo Starting AI Shop Hub and its SQLite database...
+echo Starting AI Shop Hub desktop window...
 call npm run dev
 pause
