@@ -22,6 +22,19 @@ assert.equal(unavailable[0].stock, 0);
 const trailingUnit = parseSupplierCatalog("Perpetual access — 90 ₽ — 15 шт.");
 assert.equal(trailingUnit[0]?.stock, 15, "A quantity written before the Russian unit suffix must be parsed");
 
+const suffixTitle = parseSupplierCatalog("290 ₽ — GPT Plus — остаток: 7");
+assert.deepEqual(
+  suffixTitle.map(({ title, price, stock }) => ({ title, price, stock })),
+  [{ title: "GPT Plus", price: 290, stock: 7 }],
+  "The parser must handle supplier button captions that put the price before the product name"
+);
+const keyboardCatalog = parseSupplierCatalog([
+  "Выберите товар",
+  "ChatGPT Plus — 290 ₽ — остаток: 12",
+  "Claude Pro — 450 ₽ — остаток: 5"
+].join("\\n"));
+assert.equal(keyboardCatalog.length, 2, "Product rows exposed only as keyboard labels must be parseable");
+
 const multi = parseSupplierCatalog([
   "Каталог поставщика",
   "• ChatGPT Plus — 399 ₽ — остаток: 8",
