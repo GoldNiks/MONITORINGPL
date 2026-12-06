@@ -89,11 +89,14 @@ const getDatabase = (port) =>
     return response.json();
   });
 
-const saveDatabase = (port, database) =>
+const saveDatabase = (port, database, baseUpdatedAt) =>
   fetch(`http://127.0.0.1:${port}/api/database`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ database })
+    body: JSON.stringify({
+      database,
+      ...(baseUpdatedAt ? { baseUpdatedAt } : {})
+    })
   });
 
 try {
@@ -174,8 +177,26 @@ try {
       category: "Test", price: 12.5, stock: 7, minOrder: 2, maxOrder: 5
     }]
   };
-  const saved = await saveDatabase(port, changed);
-  assert.equal(saved.status, 200, "Valid data must be saved");
+  const saved = await saveDatabase(port, changed, first.updatedAt);
+  assert.equal(saved.status, 200, "A write based on the latest SQLite revision must succeed");
+  const savedPayload = await saved.json();
+  assert.ok(savedPayload.updatedAt, "Successful database writes must return the new revision");
+
+  const staleDatabase = {
+    ...changed,
+    suppliers: changed.suppliers.map((supplier) =>
+      supplier.id === "test-shop" ? { ...supplier, balance: 99 } : supplier
+    )
+  };
+  const staleWrite = await saveDatabase(port, staleDatabase, first.updatedAt);
+  assert.equal(staleWrite.status, 409, "A stale client revision must not overwrite newer Telegram catalogue data");
+  const stalePayload = await staleWrite.json();
+  assert.deepEqual(stalePayload.database, changed, "A revision conflict must return the current server snapshot");
+  const afterConflict = await getDatabase(port);
+  assert.deepEqual(afterConflict.database, changed, "A stale write must not alter the current SQLite state");
+
+  const currentRevisionWrite = await saveDatabase(port, staleDatabase, savedPayload.updatedAt);
+  assert.equal(currentRevisionWrite.status, 200, "A retry using the returned current revision must succeed");
 
   await stopServer(child);
   child = null;
@@ -184,10 +205,10 @@ try {
   child = startServer();
   port = await waitForServer(child);
   const afterRestart = await getDatabase(port);
-  assert.deepEqual(afterRestart.database, changed, "All records must survive server restart");
+  assert.deepEqual(afterRestart.database, staleDatabase, "All records must survive server restart after a conflict-safe retry");
 
   const invalidQuantity = {
-    ...changed,
+    ...staleDatabase,
     purchases: [{
       id: "bad-order", offerId: "test-offer", title: "Test product",
       quantity: 1.5, unitPrice: 12.5, total: 18.75,
@@ -197,7 +218,7 @@ try {
   const rejectedQuantity = await saveDatabase(port, invalidQuantity);
   assert.equal(rejectedQuantity.status, 400, "Fractional order quantities must be rejected");
   const afterSecondRejectedWrite = await getDatabase(port);
-  assert.deepEqual(afterSecondRejectedWrite.database, changed, "Rejected order data must not replace good data");
+  assert.deepEqual(afterSecondRejectedWrite.database, staleDatabase, "Rejected order data must not replace good data");
 
   await stopServer(child);
   child = null;
@@ -211,12 +232,12 @@ try {
   port = await waitForServer(child, { allowUnhealthy: true });
   const unhealthy = await fetch(`http://127.0.0.1:${port}/api/health`);
   assert.equal(unhealthy.status, 503, "Health must detect damaged SQLite JSON");
-  const repair = await saveDatabase(port, changed);
+  const repair = await saveDatabase(port, staleDatabase);
   assert.equal(repair.status, 200, "A valid backup must be able to repair damaged SQLite JSON");
   const healthy = await fetch(`http://127.0.0.1:${port}/api/health`);
   assert.equal(healthy.status, 200, "Health must recover after valid backup import");
   const repaired = await getDatabase(port);
-  assert.deepEqual(repaired.database, changed, "Repaired SQLite state must equal the imported backup");
+  assert.deepEqual(repaired.database, staleDatabase, "Repaired SQLite state must equal the imported backup");
 
   // Exercise a 1.2.8 SQLite file to verify the reply-keyboard column migration.
   const telegramDatabaseFile = path.join(tempDir, "telegram.sqlite");
