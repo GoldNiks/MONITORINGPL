@@ -114,7 +114,9 @@ export async function startServer({
   });
 
   api.use((req, res, next) => {
-    if (req.path.startsWith("/api/")) return res.status(404).json({ error: "API route not found" });
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      return res.status(404).json({ error: "API route not found" });
+    }
     next();
   });
 
@@ -122,7 +124,9 @@ export async function startServer({
     const dist = path.join(__dirname, "dist");
     api.use(express.static(dist));
     api.use((req, res, next) => {
-      if (req.path.startsWith("/api/")) return next();
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        return res.status(404).type("text/plain").send("Not Found");
+      }
       res.sendFile(path.join(dist, "index.html"), (error) => {
         if (error) next(error);
       });

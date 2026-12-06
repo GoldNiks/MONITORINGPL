@@ -122,6 +122,14 @@ try {
   assert.equal(missingRoute.status, 404, "Unknown API routes must return 404");
   assert.equal((await missingRoute.json()).error, "API route not found");
 
+  const apiRoot = await fetch(`http://127.0.0.1:${port}/api`);
+  assert.equal(apiRoot.status, 404, "The bare /api path must not return the SPA document");
+  assert.equal((await apiRoot.json()).error, "API route not found");
+
+  const postToSpa = await fetch(`http://127.0.0.1:${port}/not-a-route`, { method: "POST" });
+  assert.equal(postToSpa.status, 404, "Non-GET requests must not receive the SPA HTML fallback");
+  assert.match(postToSpa.headers.get("content-type") || "", /text\\/plain/);
+
   const malformedJson = await fetch(`http://127.0.0.1:${port}/api/database`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -144,6 +152,13 @@ try {
       maxOrder: 2
     }]
   };
+  const negativeBalance = {
+    ...first.database,
+    suppliers: first.database.suppliers.map((supplier) => ({ ...supplier, balance: -0.01 }))
+  };
+  const rejectedBalance = await saveDatabase(port, negativeBalance);
+  assert.equal(rejectedBalance.status, 400, "Negative supplier balances must be rejected");
+
   const rejected = await saveDatabase(port, invalid);
   assert.equal(rejected.status, 400, "Invalid min/max order values must be rejected");
   const afterRejectedWrite = await getDatabase(port);

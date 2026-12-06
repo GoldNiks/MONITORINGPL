@@ -58,8 +58,8 @@ export function validateDatabase(value) {
     if (supplierIds.has(supplier.id)) return "В базе обнаружены повторяющиеся ID площадок.";
     supplierIds.add(supplier.id);
 
-    if (supplier.balance !== undefined && !isFiniteNumber(supplier.balance)) {
-      return "Баланс площадки должен быть конечным числом.";
+    if (supplier.balance !== undefined && !isFiniteNumber(supplier.balance, { min: 0 })) {
+      return "Баланс площадки должен быть конечным неотрицательным числом.";
     }
     if (supplier.apiEnabled !== undefined && typeof supplier.apiEnabled !== "boolean") {
       return "Флаг Partner API площадки должен быть логическим значением.";
