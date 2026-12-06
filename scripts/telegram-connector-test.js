@@ -23,6 +23,8 @@ const incomingMessages = [];
 let savedSession = null;
 let disconnected = false;
 let mockClient = null;
+const sentMessages = [];
+const callbackActions = [];
 
 class MockSession {
   constructor(value = "") { this.value = value; }
@@ -48,6 +50,16 @@ class MockTelegramClient {
   async connect() {}
   async checkAuthorization() { return true; }
   async getMe() { return { bot: false, firstName: "Test", username: "test_account" }; }
+  async start(options) {
+    const code = await options.phoneCode();
+    if (code !== "12345") throw new Error("Unexpected fake verification code.");
+  }
+  async getInputEntity(username) { return { username }; }
+  async invoke(request) { callbackActions.push(request); return { ok: true }; }
+  async sendMessage(peer, payload) {
+    sentMessages.push({ peer, ...payload });
+    return { id: 55 };
+  }
   addEventHandler(handler, builder) {
     this.handlers.push({ handler, builder });
     registeredEvents.push(builder.kind);
@@ -96,15 +108,26 @@ await incomingRegistration.handler({
   message: {
     id: 44,
     date: new Date("2026-12-06T12:00:00.000Z"),
-    text: "GPT Plus — 290 ₽",
-    replyMarkup: null,
+    text: "Выбери раздел каталога",
+    replyMarkup: {
+      className: "ReplyKeyboardMarkup",
+      rows: [{ buttons: [
+        { text: "Каталог", className: "KeyboardButton" },
+        { text: "Купить подписку", className: "KeyboardButton" },
+        { text: "Каталог на сайте", className: "KeyboardButtonUrl" }
+      ] }]
+    },
     getSender: async () => ({ bot: true, username: "sandromania_bot" })
   }
 });
 assert.equal(incomingMessages.length, 1, "Incoming supplier messages must reach the persistence callback.");
 assert.equal(incomingMessages[0].supplierUsername, "sandromania_bot");
 assert.equal(incomingMessages[0].messageId, 44);
-assert.equal(incomingMessages[0].text, "GPT Plus — 290 ₽");
+assert.equal(incomingMessages[0].text, "Выбери раздел каталога");
+assert.equal(sentMessages.length, 1, "Only the read-only text catalogue button should be triggered.");
+assert.deepEqual(sentMessages[0], { peer: "@sandromania_bot", message: "Каталог" });
+assert.equal(incomingMessages[1]?.direction, "outgoing", "Automatic menu navigation must be saved in the chat history.");
+assert.equal(incomingMessages[1]?.text, "Каталог");
 
 const editedRegistration = mockClient.handlers.find((entry) => entry.builder.kind === "edited-message");
 assert.ok(editedRegistration, "An edited-message handler must be registered.");
@@ -119,13 +142,42 @@ await editedRegistration.handler({
     getSender: async () => ({ bot: true, username: "sandromania_bot" })
   }
 });
-assert.equal(incomingMessages.length, 2, "Edited supplier messages must be forwarded to the persistence callback.");
-assert.equal(incomingMessages[1].text, "GPT Plus — 250 ₽");
+assert.equal(incomingMessages.length, 3, "Edited supplier messages must be forwarded to the persistence callback.");
+assert.equal(incomingMessages[2].text, "GPT Plus — 250 ₽");
 
 await connector.shutdown();
 assert.equal(connector.getStatus().connected, false, "Shutdown must clear the in-memory connection state.");
 assert.equal(disconnected, true, "Shutdown must disconnect the MTProto transport.");
 
+let loginSavedSession = null;
+const loginConnector = createTelegramUserConnector({
+  accountStore: {
+    load: async () => null,
+    save: async (value) => { loginSavedSession = JSON.parse(value); },
+    clear: async () => { loginSavedSession = null; }
+  },
+  libraryLoader: async () => ({
+    TelegramClient: MockTelegramClient,
+    StringSession: MockSession,
+    NewMessage: MockNewMessage,
+    EditedMessage: MockEditedMessage,
+    Api
+  }),
+  actionIntervalMs: 0
+});
+const loginStarted = await loginConnector.beginLogin({
+  apiId: 123456,
+  apiHash: "0123456789abcdef0123456789abcdef",
+  phone: "+79990000000"
+});
+assert.equal(loginStarted.loginStep, "code", "Synchronous first-step callbacks must not be missed.");
+await loginConnector.submitCode("12345");
+for (let attempt = 0; attempt < 20 && !loginConnector.getStatus().connected; attempt += 1) {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+assert.equal(loginConnector.getStatus().connected, true, "A successful verification code must complete account activation.");
+assert.equal(loginSavedSession?.session, "mock-session-string", "A newly authorized account must be saved.");
+await loginConnector.shutdown();
 
 let cleared = false;
 const disconnectedConnector = createTelegramUserConnector({
