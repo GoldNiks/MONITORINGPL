@@ -423,6 +423,20 @@ export async function startServer({
     }
   });
 
+  api.post("/api/telegram/button", async (req, res) => {
+    try {
+      const result = await telegram.clickButton(
+        req.body?.username,
+        req.body?.messageId,
+        req.body?.rowIndex,
+        req.body?.buttonIndex
+      );
+      res.json({ ok: true, message: result });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось нажать кнопку Telegram." });
+    }
+  });
+
   api.post("/api/telegram/monitor/run", async (req, res) => {
     try {
       const result = await runSupplierMonitor({
