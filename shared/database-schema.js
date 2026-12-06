@@ -1,0 +1,114 @@
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+const isNonEmptyString = (value, maxLength) =>
+  typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
+
+const isOptionalString = (value, maxLength) =>
+  value === undefined || (typeof value === "string" && value.length <= maxLength);
+
+const isFiniteNumber = (value, { min = -Infinity, integer = false } = {}) => {
+  if (value === null || value === undefined || typeof value === "boolean" || (typeof value === "string" && value.trim() === "")) {
+    return false;
+  }
+  const number = Number(value);
+  return Number.isFinite(number) && number >= min && (!integer || Number.isSafeInteger(number));
+};
+
+/**
+ * Validate the persisted application document before it can replace the live database.
+ * Returns null for a valid document, otherwise a human-readable validation error.
+ */
+export function validateDatabase(value) {
+  if (!isRecord(value)) return "Файл базы данных должен содержать объект.";
+  if (!Array.isArray(value.suppliers) || !Array.isArray(value.offers) || !Array.isArray(value.purchases)) {
+    return "В базе должны быть массивы площадок, товаров и заявок.";
+  }
+  if (value.suppliers.length > 1000 || value.offers.length > 100000 || value.purchases.length > 100000) {
+    return "В базе слишком много записей.";
+  }
+
+  const supplierIds = new Set();
+  for (const supplier of value.suppliers) {
+    if (!isRecord(supplier) || !isNonEmptyString(supplier.id, 128) ||
+        !isNonEmptyString(supplier.name, 200) ||
+        typeof supplier.username !== "string" ||
+        !/^[a-zA-Z0-9_]{5,32}$/.test(supplier.username)) {
+      return "У каждой площадки должны быть уникальный ID, название и корректный Telegram username.";
+    }
+    if (supplierIds.has(supplier.id)) return "В базе обнаружены повторяющиеся ID площадок.";
+    supplierIds.add(supplier.id);
+
+    if (supplier.balance !== undefined && !isFiniteNumber(supplier.balance)) {
+      return "Баланс площадки должен быть конечным числом.";
+    }
+    if (supplier.apiEnabled !== undefined && typeof supplier.apiEnabled !== "boolean") {
+      return "Флаг Partner API площадки должен быть логическим значением.";
+    }
+  }
+
+  const offerIds = new Set();
+  for (const offer of value.offers) {
+    if (!isRecord(offer) || !isNonEmptyString(offer.id, 128) ||
+        !isNonEmptyString(offer.title, 300) ||
+        !isNonEmptyString(offer.category, 100) ||
+        typeof offer.supplierId !== "string" || !supplierIds.has(offer.supplierId)) {
+      return "У каждого товара должны быть уникальный ID, название, категория и существующая площадка.";
+    }
+    if (offerIds.has(offer.id)) return "В базе обнаружены повторяющиеся ID товаров.";
+    offerIds.add(offer.id);
+
+    if (!isFiniteNumber(offer.price, { min: 0 }) ||
+        !isFiniteNumber(offer.stock, { min: 0, integer: true })) {
+      return "Цена должна быть неотрицательной, а остаток — целым неотрицательным числом.";
+    }
+    const minOrder = offer.minOrder === undefined ? 1 : offer.minOrder;
+    const maxOrder = offer.maxOrder === undefined ? 100 : offer.maxOrder;
+    if (!isFiniteNumber(minOrder, { min: 1, integer: true }) ||
+        !isFiniteNumber(maxOrder, { min: 1, integer: true }) ||
+        Number(maxOrder) < Number(minOrder)) {
+      return "Минимальный и максимальный заказ должны быть целыми числами, причём максимум не меньше минимума.";
+    }
+    for (const field of ["subtitle", "kind", "description"]) {
+      if (!isOptionalString(offer[field], field === "description" ? 10000 : 300)) {
+        return "В товаре обнаружено слишком длинное текстовое поле.";
+      }
+    }
+    if (offer.apiAvailable !== undefined && typeof offer.apiAvailable !== "boolean") {
+      return "Флаг API товара должен быть логическим значением.";
+    }
+  }
+
+  const purchaseIds = new Set();
+  for (const purchase of value.purchases) {
+    if (!isRecord(purchase) || !isNonEmptyString(purchase.id, 128) ||
+        !isNonEmptyString(purchase.title, 300)) {
+      return "У каждой заявки должны быть уникальный ID и название товара.";
+    }
+    if (purchaseIds.has(purchase.id)) return "В базе обнаружены повторяющиеся ID заявок.";
+    purchaseIds.add(purchase.id);
+
+    if (!isFiniteNumber(purchase.quantity, { min: 1, integer: true }) ||
+        !isFiniteNumber(purchase.unitPrice, { min: 0 }) ||
+        !isFiniteNumber(purchase.total, { min: 0 })) {
+      return "Количество, цена и сумма заявки содержат недопустимые значения.";
+    }
+    const expectedTotal = Number(purchase.quantity) * Number(purchase.unitPrice);
+    if (Math.abs(Number(purchase.total) - expectedTotal) > Math.max(0.01, Math.abs(expectedTotal) * 1e-9)) {
+      return "Сумма заявки не совпадает с количеством и ценой.";
+    }
+    if (purchase.createdAt !== undefined &&
+        (typeof purchase.createdAt !== "string" || Number.isNaN(Date.parse(purchase.createdAt)))) {
+      return "У заявки указана некорректная дата.";
+    }
+    for (const field of ["supplier", "username", "memo", "status"]) {
+      if (!isOptionalString(purchase[field], field === "memo" ? 5000 : 300)) {
+        return "В заявке обнаружено слишком длинное текстовое поле.";
+      }
+    }
+  }
+
+  if (Buffer.byteLength(JSON.stringify(value), "utf8") > 8 * 1024 * 1024) {
+    return "Размер базы превышает 8 МБ.";
+  }
+  return null;
+}
