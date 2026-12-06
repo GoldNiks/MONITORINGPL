@@ -563,6 +563,24 @@ export async function startServer({
     const validationError = validateDatabase(value);
     if (validationError) return res.status(400).json({ error: validationError });
 
+    const baseUpdatedAt = req.body?.baseUpdatedAt;
+    if (baseUpdatedAt !== undefined && (typeof baseUpdatedAt !== "string" || baseUpdatedAt.length > 64)) {
+      return res.status(400).json({ error: "Некорректная версия базы данных." });
+    }
+
+    const current = readState.get();
+    if (baseUpdatedAt && current && baseUpdatedAt !== current.updated_at) {
+      try {
+        return res.status(409).json({
+          error: "База изменилась после последней синхронизации. Объединяем локальные и новые данные.",
+          database: JSON.parse(current.payload),
+          updatedAt: current.updated_at
+        });
+      } catch {
+        return res.status(503).json({ error: "Текущая база повреждена. Сначала восстанови резервную копию." });
+      }
+    }
+
     const timestamp = new Date().toISOString();
     try {
       writeState.run(JSON.stringify(value), timestamp);
