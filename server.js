@@ -156,8 +156,15 @@ export async function startServer({
     return database;
   };
 
+  const nextDatabaseTimestamp = (previousValue = "") => {
+    const previous = Date.parse(previousValue);
+    const nextTime = Number.isFinite(previous) ? Math.max(Date.now(), previous + 1) : Date.now();
+    return new Date(nextTime).toISOString();
+  };
+
   const persistCurrentDatabase = (database) => {
-    const timestamp = new Date().toISOString();
+    const current = readState.get();
+    const timestamp = nextDatabaseTimestamp(current?.updated_at);
     writeState.run(JSON.stringify(database), timestamp);
     return timestamp;
   };
@@ -594,7 +601,7 @@ export async function startServer({
       }
     }
 
-    const timestamp = new Date().toISOString();
+    const timestamp = nextDatabaseTimestamp(current?.updated_at);
     try {
       writeState.run(JSON.stringify(value), timestamp);
       res.json({ ok: true, updatedAt: timestamp });
