@@ -32,7 +32,7 @@ const keyboardCatalog = parseSupplierCatalog([
   "Выберите товар",
   "ChatGPT Plus — 290 ₽ — остаток: 12",
   "Claude Pro — 450 ₽ — остаток: 5"
-].join("\\n"));
+].join("\n"));
 assert.equal(keyboardCatalog.length, 2, "Product rows exposed only as keyboard labels must be parseable");
 
 const multi = parseSupplierCatalog([
