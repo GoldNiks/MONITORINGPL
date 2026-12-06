@@ -108,7 +108,7 @@ export function parseSupplierCatalog(text) {
       const prefix = priceIndex >= 0 ? rawLine.slice(0, priceIndex) : "";
       const suffix = priceIndex >= 0 ? rawLine.slice(priceIndex + matchedPrice.length) : "";
       const prefixTitle = cleanTitle(prefix);
-      const suffixTitle = cleanTitle(suffix.replace(/^[\\s|;,:–—-]+/, ""));
+      const suffixTitle = cleanTitle(suffix.replace(/^[\s|;,:–—-]+/, ""));
       const candidateTitle = !isMetaOrUnsafeTitle(prefixTitle)
         ? prefixTitle
         : !isMetaOrUnsafeTitle(suffixTitle)
