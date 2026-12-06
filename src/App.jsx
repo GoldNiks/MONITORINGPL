@@ -35,6 +35,12 @@ const SAMPLE = {
   purchases: []
 };
 
+SAMPLE.suppliers.forEach((supplier, index) => {
+  supplier.demo = true;
+  supplier.catalogCount = [104, 5, 10, 35, 18, 12, 90, 209][index];
+});
+SAMPLE.offers.forEach((offer) => { offer.demo = true; });
+
 function loadDb() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -146,11 +152,17 @@ export default function App() {
 
   const wallet = db.suppliers.reduce((sum, s) => sum + (Number(s.balance) || 0), 0);
   const inStock = db.offers.filter((o) => Number(o.stock) > 0).length;
+  const hasDemo = db.suppliers.some((s) => s.demo) || db.offers.some((o) => o.demo);
 
   const clearFilters = () => { setActiveSupplier("all"); setActiveCategory("Все"); setQuery(""); setOnlyStock(false); setOnlyApi(false); };
   const clearSamples = () => {
     if (!window.confirm("Удалить все примерные товары и площадки?")) return;
-    setDb({ sampleData: false, suppliers: [], offers: [], purchases: [] });
+    setDb({
+      sampleData: false,
+      suppliers: db.suppliers.filter((supplier) => !supplier.demo),
+      offers: db.offers.filter((offer) => !offer.demo),
+      purchases: db.purchases
+    });
     setActiveSupplier("all"); setActiveCategory("Все"); setActiveId(null);
     toastMsg("Демо-каталог очищен.");
   };
@@ -279,14 +291,14 @@ export default function App() {
     <div className="workspace">
       <aside className="supplier-sidebar">
         <div className="side-head"><strong>Площадки</strong><button onClick={clearFilters}>Сбросить</button></div>
-        <button className={"all-platforms " + (activeSupplier === "all" ? "selected" : "")} onClick={() => setActiveSupplier("all")}><Store size={14} /> Все площадки <strong>{db.offers.length}</strong></button>
+        <button className={"all-platforms " + (activeSupplier === "all" ? "selected" : "")} onClick={() => setActiveSupplier("all")}><Store size={14} /> <span>Все площадки</span> <strong>{db.offers.length}</strong></button>
         <div className="wallet-row"><span><Wallet size={13} /> Кошельки</span><strong>{money(wallet)}</strong></div>
         <div className="supplier-list">
           {db.suppliers.map((s) => <div key={s.id} className={"supplier-row " + (activeSupplier === s.id ? "selected" : "")}>
             <button className="supplier-main" onClick={() => setActiveSupplier(activeSupplier === s.id ? "all" : s.id)}>
               <span className="supplier-avatar">{s.name.slice(0, 1).toUpperCase()}</span>
               <span className="supplier-copy"><strong>{s.name}</strong>{Number(s.balance) > 0 && <small>{money(s.balance)}</small>}</span>
-              <span className="supplier-count">{offerCounts[s.id] || "—"}</span>
+              <span className="supplier-count">{supplier.catalogCount ?? offerCounts[s.id] ?? "—"}</span>
             </button>
             <button className="supplier-more" onClick={() => openSupplier(s)} title="Редактировать площадку"><MoreHorizontal size={14} /></button>
           </div>)}
@@ -301,7 +313,7 @@ export default function App() {
           <button className="add-offer" onClick={() => openOffer()}><Plus size={13} /> Добавить товар</button>
         </div>
 
-        {db.sampleData && <div className="sample-warning"><AlertCircle size={13} /><span>Демо-данные по предоставленному скриншоту. Они не подключены к Telegram и не обновляются автоматически.</span><button onClick={clearSamples}>Очистить примеры</button></div>}
+        {hasDemo && <div className="sample-warning"><AlertCircle size={13} /><span>Демо-данные по предоставленному скриншоту. Они не подключены к Telegram и не обновляются автоматически.</span><button onClick={clearSamples}>Очистить примеры</button></div>}
 
         {grouped.length ? <div className="groups">
           {grouped.map(([category, offers]) => <section className="offer-group" key={category}>
@@ -344,7 +356,7 @@ export default function App() {
       </aside>
     </div>
 
-    <footer className="statusbar"><span><i></i> {db.sampleData ? "Демонстрационный каталог" : "Локальная база"}</span><span>Площадки: {db.suppliers.length}</span><span>В наличии: {inStock}/{db.offers.length}</span><span className="status-save">{saved ? "Сохранено в браузере" : "Сохранение..."}</span></footer>
+    <footer className="statusbar"><span><i></i> {hasDemo ? "Есть демонстрационные записи" : "Локальная база"}</span><span>Площадки: {db.suppliers.length}</span><span>В наличии: {inStock}/{db.offers.length}</span><span className="status-save">{saved ? "Сохранено в браузере" : "Сохранение..."}</span></footer>
 
     {modal === "supplier" && <Modal title={editId ? "Редактировать площадку" : "Добавить площадку"} note="Данные сохраняются в браузере автоматически." onClose={() => setModal("")}>
       <form className="form" onSubmit={saveSupplier}>
