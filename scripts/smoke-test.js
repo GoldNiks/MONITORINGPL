@@ -66,14 +66,14 @@ async function getRawHttpStatus(port, hostHeader) {
     });
     socket.once("connect", () => {
       socket.write(
-        "GET /api/health HTTP/1.1\\r\\n" +
-        "Host: " + hostHeader + "\\r\\n" +
-        "Connection: close\\r\\n\\r\\n"
+        "GET /api/health HTTP/1.1\r\n" +
+        "Host: " + hostHeader + "\r\n" +
+        "Connection: close\r\n\r\n"
       );
     });
     socket.on("data", (chunk) => { response += chunk.toString("utf8"); });
     socket.once("end", () => {
-      const match = response.match(/^HTTP\\/1\\.[01] (\\d{3})/);
+      const match = response.match(/^HTTP\/1\.[01] (\d{3})/);
       if (!match) return reject(new Error("Invalid HTTP response: " + response.slice(0, 200)));
       resolve(Number(match[1]));
     });
