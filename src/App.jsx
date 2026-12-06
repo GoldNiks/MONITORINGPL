@@ -379,7 +379,7 @@ export default function App() {
     finally { e.target.value = ""; }
   };
 
-  return <div className="app">
+  return <div className="app" data-database-ready={databaseReady ? "true" : "false"}>
     <header className="top-header">
       <div className="brand"><div className="brand-icon"><Layers3 size={18} /></div><div><strong>AI Shop Hub</strong><small>SUPPLIER CATALOG</small></div></div>
       <div className="global-search"><Search size={15} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по каталогу (RU/EN, cloud, 7d, Ultra)..." /><kbd>Ctrl+K</kbd></div>
