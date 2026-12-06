@@ -259,6 +259,11 @@ try {
     assert.equal(monitorStatus.suppliers[0].monitorEnabled, true, "Existing suppliers must be eligible for automatic monitoring by default");
     assert.equal(monitorStatus.suppliers[0].monitorIntervalMinutes, 15, "New suppliers must receive the conservative default interval");
 
+    const emptyPriceChanges = await (await fetch(telegramBase + "/api/telegram/price-changes?username=sandromania_bot&limit=10")).json();
+    assert.deepEqual(emptyPriceChanges.changes, [], "A new supplier must start with an empty price-change history");
+    const invalidPriceChangesFilter = await fetch(telegramBase + "/api/telegram/price-changes?username=bad%20username");
+    assert.equal(invalidPriceChangesFilter.status, 400, "The price-change history must validate Telegram usernames");
+
     const invalidLogin = await fetch(telegramBase + "/api/telegram/login/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
