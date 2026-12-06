@@ -7,7 +7,7 @@ import path from "node:path";
 import net from "node:net";
 import Database from "better-sqlite3";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
-import { startServer } from "../server.js";
+import { startServer as startTelegramServer } from "../server.js";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-hub-test-"));
 const databaseFile = path.join(tempDir, "test.sqlite");
@@ -248,7 +248,7 @@ try {
     }
     return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
   };
-  const telegramServer = await startServer({
+  const telegramServer = await startTelegramServer({
     host: "127.0.0.1",
     port: 0,
     databaseFile: path.join(tempDir, "telegram.sqlite"),

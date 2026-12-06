@@ -80,25 +80,28 @@ export function createTelegramBotConnector({
         lastError = "";
         for (const update of updates || []) {
           if (!Number.isSafeInteger(update?.update_id)) continue;
-          offset = Math.max(offset, update.update_id + 1);
-          await saveOffset(offset);
 
           const message = update.message;
-          if (!message || message.chat?.type !== "private" || !message.from?.is_bot) continue;
+          if (message && message.chat?.type === "private" && message.from?.is_bot) {
+            const username = message.from.username
+              ? String(message.from.username).replace(/^@/, "").toLowerCase()
+              : "bot_" + String(message.from.id || "unknown");
+            const text = String(message.text || message.caption || (message.photo ? "[Фото]" : message.document ? "[Файл]" : "[Сообщение без текста]")).slice(0, 4096);
+            const createdAt = new Date(Number(message.date || Math.floor(Date.now() / 1000)) * 1000).toISOString();
+            await onMessage({
+              direction: "incoming",
+              supplierUsername: username,
+              messageId: Number(message.message_id) || null,
+              text,
+              createdAt
+            });
+            lastMessageAt = createdAt;
+          }
 
-          const username = message.from.username
-            ? String(message.from.username).replace(/^@/, "").toLowerCase()
-            : "bot_" + String(message.from.id || "unknown");
-          const text = String(message.text || message.caption || (message.photo ? "[Фото]" : message.document ? "[Файл]" : "[Сообщение без текста]")).slice(0, 4096);
-          const createdAt = new Date(Number(message.date || Math.floor(Date.now() / 1000)) * 1000).toISOString();
-          await onMessage({
-            direction: "incoming",
-            supplierUsername: username,
-            messageId: Number(message.message_id) || null,
-            text,
-            createdAt
-          });
-          lastMessageAt = createdAt;
+          // Advance Telegram's offset only after the message is durably stored.
+          // If SQLite write fails, Telegram will return the update again instead of losing it.
+          offset = Math.max(offset, update.update_id + 1);
+          await saveOffset(offset);
         }
 
         if (!updates?.length && !stopped) await sleep(pollRetryDelayMs);
@@ -151,10 +154,10 @@ export function createTelegramBotConnector({
 
   async function restore() {
     if (!tokenStore || typeof tokenStore.load !== "function") return status();
-    const stored = await tokenStore.load();
-    if (!stored) return status();
 
     try {
+      const stored = await tokenStore.load();
+      if (!stored) return status();
       const botInfo = await request("getMe", {}, stored);
       if (!botInfo?.is_bot || !botInfo?.username) throw new Error("Сохранённый токен не принадлежит Telegram-боту.");
       token = stored;
