@@ -315,23 +315,6 @@ if (!gotSingleInstanceLock) {
       fs.mkdirSync(userDataDirectory, { recursive: true });
       const databaseFile = path.join(userDataDirectory, "supplier-hub.sqlite");
       const telegramSecretsDirectory = path.join(userDataDirectory, "secrets");
-      const telegramTokenFile = path.join(telegramSecretsDirectory, "telegram-bot-token.bin");
-      const telegramTokenStore = {
-        load: () => {
-          if (!fs.existsSync(telegramTokenFile)) return null;
-          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram.");
-          return safeStorage.decryptString(fs.readFileSync(telegramTokenFile));
-        },
-        save: (value) => {
-          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram.");
-          fs.mkdirSync(telegramSecretsDirectory, { recursive: true });
-          fs.writeFileSync(telegramTokenFile, safeStorage.encryptString(value));
-        },
-        clear: () => {
-          fs.rmSync(telegramTokenFile, { force: true });
-        }
-      };
-
       const telegramAccountFile = path.join(telegramSecretsDirectory, "telegram-account-session.bin");
       const telegramAccountStore = {
         load: () => {
