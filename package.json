@@ -11,7 +11,7 @@
     "dev": "concurrently -k -n WEB,DESKTOP \"npm:dev:web\" \"npm:dev:desktop\"",
     "build": "vite build",
     "test": "node scripts/smoke-test.js",
-    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
+    "dist:win": "npm run build && electron-builder --win portable --x64 --publish never"
   },
   "dependencies": {
     "better-sqlite3": "13.2.0",
@@ -49,21 +49,13 @@
     "win": {
       "target": [
         {
-          "target": "nsis",
+          "target": "portable",
           "arch": [
             "x64"
           ]
         }
       ],
-      "artifactName": "AI-Shop-Hub-Setup-${version}-${arch}.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "AI Shop Hub"
+      "artifactName": "AI-Shop-Hub-${version}-portable.${ext}"
     }
   }
 }
