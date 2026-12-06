@@ -6,6 +6,7 @@ let apiServer = null;
 let mainWindow = null;
 let shuttingDown = false;
 let logFile = null;
+const smokeTestMode = process.argv.includes("--smoke-test");
 
 function log(...values) {
   const line = new Date().toISOString() + " " + values.map((value) => {
@@ -168,9 +169,20 @@ if (!gotSingleInstanceLock) {
       try {
         const rendererState = await waitForRenderer(mainWindow);
         log("Renderer mounted successfully", rendererState);
+        if (smokeTestMode) {
+          log("PACKAGED ELECTRON SMOKE TEST PASSED");
+          await shutdown();
+          app.exit(0);
+          return;
+        }
         mainWindow.show();
       } catch (error) {
         log("Renderer did not mount:", error);
+        if (smokeTestMode) {
+          await shutdown();
+          app.exit(1);
+          return;
+        }
         await showRendererError(mainWindow, error);
       }
 
