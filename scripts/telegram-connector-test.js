@@ -25,6 +25,7 @@ let disconnected = false;
 let mockClient = null;
 const sentMessages = [];
 const callbackActions = [];
+let currentMessageForButton = null;
 
 class MockSession {
   constructor(value = "") { this.value = value; }
@@ -55,6 +56,7 @@ class MockTelegramClient {
     if (code !== "12345") throw new Error("Unexpected fake verification code.");
   }
   async getInputEntity(username) { return { username }; }
+  async getMessages() { return currentMessageForButton; }
   async invoke(request) { callbackActions.push(request); return { ok: true }; }
   async sendMessage(peer, payload) {
     sentMessages.push({ peer, ...payload });
@@ -144,6 +146,44 @@ await editedRegistration.handler({
 });
 assert.equal(incomingMessages.length, 3, "Edited supplier messages must be forwarded to the persistence callback.");
 assert.equal(incomingMessages[2].text, "GPT Plus — 250 ₽");
+
+currentMessageForButton = {
+  id: 45,
+  replyMarkup: {
+    rows: [{ buttons: [{
+      text: "Оплатить",
+      className: "KeyboardButtonCallback",
+      data: new Uint8Array([1, 2, 3])
+    }] }]
+  }
+};
+const callbackResult = await connector.clickButton("sandromania_bot", 45, 0, 0);
+assert.equal(callbackResult.callback, true, "Inline callback buttons must be executed through MTProto.");
+assert.equal(callbackActions.length, 1, "The callback action must reach Telegram.");
+assert.equal(incomingMessages[3]?.direction, "outgoing");
+assert.equal(incomingMessages[3]?.text, "Оплатить", "Manual callback clicks must be saved in the history.");
+
+currentMessageForButton = {
+  id: 46,
+  replyMarkup: {
+    rows: [{ buttons: [{ text: "Claude", className: "KeyboardButton" }] }]
+  }
+};
+const replyResult = await connector.clickButton("sandromania_bot", 46, 0, 0);
+assert.equal(replyResult.callback, false, "Reply-keyboard buttons must send their text as a normal message.");
+assert.equal(sentMessages.at(-1)?.message, "Claude");
+assert.equal(incomingMessages[4]?.text, "Claude");
+
+currentMessageForButton = {
+  id: 47,
+  replyMarkup: {
+    rows: [{ buttons: [{ text: "Каталог", className: "KeyboardButtonUrl" }] }]
+  }
+};
+await assert.rejects(
+  connector.clickButton("sandromania_bot", 47, 0, 0),
+  /внешняя ссылка/
+);
 
 await connector.shutdown();
 assert.equal(connector.getStatus().connected, false, "Shutdown must clear the in-memory connection state.");
