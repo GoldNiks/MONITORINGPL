@@ -85,8 +85,26 @@ app.disableHardwareAcceleration();
 app.commandLine.appendSwitch("disable-gpu");
 app.commandLine.appendSwitch("disable-gpu-compositing");
 
-process.on("uncaughtException", (error) => log("Uncaught main-process exception:", error));
-process.on("unhandledRejection", (error) => log("Unhandled main-process rejection:", error));
+process.on("uncaughtException", (error) => {
+  log("Fatal main-process exception:", error);
+  if (!smokeTestMode) {
+    dialog.showErrorBox("AI Shop Hub — критическая ошибка", error?.stack || error?.message || String(error));
+  }
+  app.exit(1);
+});
+process.on("unhandledRejection", (error) => {
+  log("Unhandled main-process rejection:", error);
+  if (smokeTestMode) {
+    app.exit(1);
+    return;
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    showRendererError(mainWindow, new Error("Ошибка фоновой операции: " + (error?.stack || error?.message || String(error))));
+  } else {
+    dialog.showErrorBox("AI Shop Hub — ошибка запуска", error?.stack || error?.message || String(error));
+    app.quit();
+  }
+});
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -205,6 +223,7 @@ if (!gotSingleInstanceLock) {
         error?.stack || error?.message || String(error)
       );
       await shutdown();
+      app.quit();
     }
   });
 
