@@ -218,18 +218,40 @@ try {
   const repaired = await getDatabase(port);
   assert.deepEqual(repaired.database, changed, "Repaired SQLite state must equal the imported backup");
 
+  // Exercise a 1.2.8 SQLite file to verify the reply-keyboard column migration.
+  const telegramDatabaseFile = path.join(tempDir, "telegram.sqlite");
+  const legacyTelegramDatabase = new Database(telegramDatabaseFile);
+  legacyTelegramDatabase.exec(`
+    CREATE TABLE telegram_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      direction TEXT NOT NULL CHECK (direction IN ('incoming', 'outgoing')),
+      supplier_username TEXT NOT NULL,
+      message_id INTEGER,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `);
+  legacyTelegramDatabase.prepare("INSERT INTO telegram_messages (direction, supplier_username, message_id, text, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run("incoming", "legacy_supplier", 4, "Old 1.2.8 message", new Date().toISOString());
+  legacyTelegramDatabase.close();
+
   // Exercise the real Telegram integration routes with a deterministic fake Bot API.
   let savedTelegramToken = null;
-  let deliveredUpdates = [{
+  const supplierUpdate = {
     update_id: 501,
     message: {
       message_id: 31,
       date: Math.floor(Date.now() / 1000),
       chat: { id: 7001, type: "private" },
       from: { id: 8001, is_bot: true, username: "sandromania_bot" },
-      text: "Каталог поставщика доступен"
+      text: "Каталог поставщика доступен",
+      reply_markup: {
+        keyboard: [[{ text: "Каталог" }, { text: "Баланс" }]],
+        resize_keyboard: true
+      }
     }
-  }];
+  };
+  let deliveredUpdates = [supplierUpdate];
   const telegramFetch = async (url, options = {}) => {
     const method = String(url).split("/").pop();
     const body = JSON.parse(options.body || "{}");
@@ -251,7 +273,7 @@ try {
   const telegramServer = await startTelegramServer({
     host: "127.0.0.1",
     port: 0,
-    databaseFile: path.join(tempDir, "telegram.sqlite"),
+    databaseFile: telegramDatabaseFile,
     serveStatic: false,
     telegramTokenStore: {
       load: async () => savedTelegramToken,
@@ -301,7 +323,19 @@ try {
       await delay(20);
     }
     assert.ok(receivedTelegramMessages.some((message) => message.direction === "outgoing" && message.text === "/start"), "Outgoing supplier commands must be recorded");
-    assert.ok(receivedTelegramMessages.some((message) => message.direction === "incoming" && message.text === "Каталог поставщика доступен"), "Bot replies must be polled and stored");
+    const supplierReply = receivedTelegramMessages.find((message) => message.direction === "incoming" && message.text === "Каталог поставщика доступен");
+    assert.ok(supplierReply, "Bot replies must be polled and stored");
+    assert.deepEqual(supplierReply.replyMarkup?.keyboard?.[0]?.map((button) => button.text), ["Каталог", "Баланс"], "Reply-keyboard buttons must be preserved for quick responses");
+
+    // Replayed updates must not create duplicate history entries.
+    deliveredUpdates = [supplierUpdate];
+    await delay(80);
+    const afterReplay = await (await fetch(telegramBase + "/api/telegram/messages?username=sandromania_bot")).json();
+    assert.equal(afterReplay.messages.filter((message) => message.direction === "incoming" && message.messageId === 31).length, 1, "Repeated Telegram updates must be deduplicated");
+
+    const migratedHistory = await (await fetch(telegramBase + "/api/telegram/messages?username=legacy_supplier")).json();
+    assert.equal(migratedHistory.messages[0]?.text, "Old 1.2.8 message", "Existing Telegram history must survive the 1.2.8 database migration");
+    assert.equal(migratedHistory.messages[0]?.replyMarkup, null, "Old messages must receive a null keyboard after migration");
 
     const disconnectedTelegram = await fetch(telegramBase + "/api/telegram/disconnect", { method: "POST" });
     assert.equal(disconnectedTelegram.status, 200, "Telegram disconnect route must succeed");
@@ -312,7 +346,7 @@ try {
     await telegramServer.close();
   }
 
-  console.log("PASS: SQLite, validation, recovery, Telegram token storage, bot messaging, polling and permission errors.");
+  console.log("PASS: SQLite, validation, recovery, Telegram storage, polling, keyboard persistence, history migration, deduplication and permission errors.");
 } finally {
   await stopServer(child);
   fs.rmSync(tempDir, { recursive: true, force: true });
