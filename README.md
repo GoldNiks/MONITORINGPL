@@ -25,7 +25,7 @@ SQLite-файл хранится в системной папке данных �
 Node.js 24:
 
 ```bash
-npm ci
+npm ci --ignore-scripts
 npm run dev
 ```
 

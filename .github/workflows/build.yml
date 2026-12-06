@@ -51,8 +51,10 @@ jobs:
             throw "Could not inspect changes to package-lock.json."
           }
 
-      - name: Install dependencies and rebuild native modules
-        run: npm ci
+      - name: Install dependencies without implicit native rebuild
+        # better-sqlite3 v13 ships N-API binaries; npm may still synthesize node-gyp rebuild from binding.gyp.
+        # The SQLite persistence tests below verify that the bundled native binary actually loads.
+        run: npm ci --ignore-scripts
 
       - name: Audit npm dependency vulnerabilities
         shell: pwsh
