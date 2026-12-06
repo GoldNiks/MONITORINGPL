@@ -154,7 +154,7 @@ export async function startServer({
         .map((button) => typeof button === "string" ? button : String(button?.text || ""))
         .filter(Boolean)
       : [];
-    const catalogText = [String(message.text || ""), ...keyboardLines].filter(Boolean).join("\\n");
+    const catalogText = [String(message.text || ""), ...keyboardLines].filter(Boolean).join("\n");
     const parsedProducts = parseSupplierCatalog(catalogText);
     const database = readCurrentDatabase();
     const supplier = database.suppliers.find((item) => normalizeSupplierName(item.username) === username);
