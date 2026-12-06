@@ -194,7 +194,10 @@ export function createTelegramUserConnector({
 
         const username = normalizeUsername(sender.username);
         const text = String(message.text || "").slice(0, 4096);
-        const createdAt = new Date(Number(message.date || Math.floor(Date.now() / 1000)) * 1000).toISOString();
+        const messageTime = message.date instanceof Date
+          ? message.date.getTime()
+          : Number(message.date || Math.floor(Date.now() / 1000)) * 1000;
+        const createdAt = new Date(messageTime).toISOString();
         await onMessage({
           direction: "incoming",
           supplierUsername: username,
