@@ -16,8 +16,6 @@ const client = new TelegramClient(new StringSession(""), 123456, "0123456789abcd
 assert.equal(typeof client.start, "function");
 assert.equal(typeof client.sendMessage, "function");
 assert.equal(typeof client.addEventHandler, "function");
-await client.disconnect().catch(() => {});
-
 let cleared = false;
 const connector = createTelegramUserConnector({
   accountStore: {
