@@ -47,6 +47,70 @@ function readLocalBackup() {
 const money = (v) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(v) || 0) + " ₽";
 const hasPurchasableStock = (offer) => Number(offer.stock) >= Number(offer.minOrder || 1);
 
+function sameValue(left, right) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function mergeRecord(base = {}, local = {}, remote = {}) {
+  const merged = {};
+  const keys = new Set([
+    ...Object.keys(base || {}),
+    ...Object.keys(local || {}),
+    ...Object.keys(remote || {})
+  ]);
+  for (const key of keys) {
+    const localChanged = !sameValue(local?.[key], base?.[key]);
+    const source = localChanged ? local : remote;
+    if (source && Object.prototype.hasOwnProperty.call(source, key)) {
+      merged[key] = source[key];
+    }
+  }
+  return merged;
+}
+
+function mergeEntityArray(baseRows = [], localRows = [], remoteRows = []) {
+  const baseById = new Map(baseRows.map((row) => [row.id, row]));
+  const localById = new Map(localRows.map((row) => [row.id, row]));
+  const remoteById = new Map(remoteRows.map((row) => [row.id, row]));
+  const ids = [...new Set([...localRows.map((row) => row.id), ...remoteRows.map((row) => row.id)])];
+  const merged = [];
+
+  for (const id of ids) {
+    const base = baseById.get(id);
+    const local = localById.get(id);
+    const remote = remoteById.get(id);
+
+    if (!base) {
+      if (local && remote) merged.push({ ...remote, ...local });
+      else if (local || remote) merged.push(local || remote);
+      continue;
+    }
+
+    if (!local) continue;
+    if (!remote) {
+      if (!sameValue(local, base)) merged.push(local);
+      continue;
+    }
+    merged.push(mergeRecord(base, local, remote));
+  }
+  return merged;
+}
+
+function mergeDatabaseSnapshots(baseValue, localValue, remoteValue) {
+  const base = baseValue || remoteValue || {};
+  const local = localValue || remoteValue || {};
+  const remote = remoteValue || baseValue || {};
+  const merged = mergeRecord(base, local, remote);
+  for (const key of ["suppliers", "offers", "purchases"]) {
+    merged[key] = mergeEntityArray(
+      Array.isArray(base[key]) ? base[key] : [],
+      Array.isArray(local[key]) ? local[key] : [],
+      Array.isArray(remote[key]) ? remote[key] : []
+    );
+  }
+  return normalizeLegacyDatabase(merged);
+}
+
 function Modal({ title, note, onClose, children, wide = false }) {
   return <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
     <section className={"modal " + (wide ? "wide" : "")}>
@@ -87,6 +151,9 @@ export default function App() {
   const searchRef = useRef(null);
   const saveQueueRef = useRef(Promise.resolve());
   const backendUpdatedAtRef = useRef("");
+  const backendDatabaseRef = useRef(null);
+  const latestDatabaseRef = useRef(db);
+  latestDatabaseRef.current = db;
 
   useEffect(() => {
     let active = true;
@@ -101,6 +168,7 @@ export default function App() {
         if (validationError) throw new Error("Сохранённая база повреждена: " + validationError);
         if (active) {
           backendUpdatedAtRef.current = payload.updatedAt || "";
+          backendDatabaseRef.current = database;
           // A pending local snapshot means the previous save did not receive confirmation.
           // Restore it instead of silently overwriting it with an older SQLite snapshot.
           setDb(localBackup.pending ? localBackup.database : database);
@@ -152,16 +220,28 @@ export default function App() {
     const timer = window.setTimeout(() => {
       // Serialize writes so an older snapshot cannot finish after and overwrite a newer one.
       const task = saveQueueRef.current.catch(() => {}).then(async () => {
+        const snapshot = latestDatabaseRef.current;
+        const baseUpdatedAt = backendUpdatedAtRef.current;
         const response = await fetch("/api/database", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ database: db })
+          body: JSON.stringify({ database: snapshot, baseUpdatedAt })
         });
+        const body = await response.json().catch(() => null);
+        if (response.status === 409 && body?.database && body?.updatedAt) {
+          const remote = normalizeLegacyDatabase(body.database);
+          const base = backendDatabaseRef.current || remote;
+          const merged = mergeDatabaseSnapshots(base, snapshot, remote);
+          backendDatabaseRef.current = remote;
+          backendUpdatedAtRef.current = body.updatedAt;
+          latestDatabaseRef.current = merged;
+          setDb(merged);
+          throw new Error("CONFLICT_RESOLVED");
+        }
         if (!response.ok) {
-          const body = await response.json().catch(() => null);
           throw new Error(body?.error || "SQLite save failed");
         }
-        return response.json();
+        return { ...body, snapshot };
       });
       saveQueueRef.current = task.catch(() => {});
 
@@ -169,6 +249,7 @@ export default function App() {
         .then((payload) => {
           if (!active) return;
           backendUpdatedAtRef.current = payload.updatedAt || backendUpdatedAtRef.current;
+          backendDatabaseRef.current = payload.snapshot;
           try {
             const current = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
             if (current?.revision === revision) {
@@ -185,7 +266,7 @@ export default function App() {
           setDatabaseMode("SQLite");
         })
         .catch((error) => {
-          console.error("SQLite backend save failed:", error);
+          if (error?.message !== "CONFLICT_RESOLVED") console.error("SQLite backend save failed:", error);
           if (active) {
             setSaved(false);
             setDatabaseMode("Резерв браузера · ожидает синхронизации");
@@ -212,6 +293,7 @@ export default function App() {
         const nextDatabase = normalizeLegacyDatabase(payload.database);
         if (validateDatabase(nextDatabase)) return;
         backendUpdatedAtRef.current = payload.updatedAt;
+        backendDatabaseRef.current = nextDatabase;
         setDb(nextDatabase);
       } catch (error) {
         console.warn("Could not sync Telegram catalog updates:", error);
