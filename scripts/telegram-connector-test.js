@@ -121,7 +121,7 @@ await incomingRegistration.handler({
     getSender: async () => ({ bot: true, username: "sandromania_bot" })
   }
 });
-assert.equal(incomingMessages.length, 1, "Incoming supplier messages must reach the persistence callback.");
+assert.equal(incomingMessages.length, 2, "Incoming supplier messages and automatic menu navigation must both reach the persistence callback.");
 assert.equal(incomingMessages[0].supplierUsername, "sandromania_bot");
 assert.equal(incomingMessages[0].messageId, 44);
 assert.equal(incomingMessages[0].text, "Выбери раздел каталога");
