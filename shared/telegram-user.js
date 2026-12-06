@@ -66,7 +66,7 @@ export function createTelegramUserConnector({
         return result;
       } catch (error) {
         const message = String(error?.message || error || "");
-        const waitMatch = message.match(/FLOOD_WAIT_(\\d+)/i);
+        const waitMatch = message.match(/FLOOD_WAIT_(\d+)/i);
         const waitSeconds = Math.max(Number(error?.seconds) || 0, Number(waitMatch?.[1]) || 0);
         if (waitSeconds > 0) nextTelegramActionAt = Math.max(nextTelegramActionAt, Date.now() + waitSeconds * 1000);
         throw error;
