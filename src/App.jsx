@@ -37,9 +37,9 @@ const demoOrders = [
 ];
 
 const initialSuppliers = [
-  { id: 1, name: "Поставщик просмотров", username: "@supplier_views", category: "Просмотры", status: "Не подключён", stock: "Нет данных", price: "—", checked: "—" },
-  { id: 2, name: "Поставщик подписчиков", username: "@supplier_subs", category: "Подписчики", status: "Не подключён", stock: "Нет данных", price: "—", checked: "—" },
-  { id: 3, name: "Цифровые товары", username: "@supplier_digital", category: "Цифровые товары", status: "Не подключён", stock: "Нет данных", price: "—", checked: "—" },
+  { id: 1, name: "Пример: поставщик просмотров", username: "@example_views_bot", category: "Просмотры", status: "Не подключён", stock: "Нет данных", price: "—", checked: "—" },
+  { id: 2, name: "Пример: поставщик подписчиков", username: "@example_subs_bot", category: "Подписчики", status: "Не подключён", stock: "Нет данных", price: "—", checked: "—" },
+  { id: 3, name: "Пример: цифровые товары", username: "@example_digital_bot", category: "Цифровые товары", status: "Не подключён", stock: "Нет данных", price: "—", checked: "—" },
 ];
 
 const rub = (value) => new Intl.NumberFormat("ru-RU").format(value) + " ₽";
@@ -430,7 +430,7 @@ export default function App() {
             </>
           )}
 
-          <footer className="page-footer"><span>MONITORINGPL <b>·</b> Seller Workspace</span><span>Данные хранятся локально в интерфейсе до подключения сервера</span></footer>
+          <footer className="page-footer"><span>MONITORINGPL <b>·</b> Seller Workspace</span><span>Изменения хранятся в текущей сессии браузера</span></footer>
         </div>
       </main>
 
