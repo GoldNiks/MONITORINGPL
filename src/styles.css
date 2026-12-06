@@ -119,3 +119,21 @@
 .telegram-message-keyboard-row button{display:inline-flex;align-items:center;justify-content:center;gap:5px;max-width:100%;min-height:27px;padding:4px 8px;color:#d9c9f8;border:1px solid #514267;border-radius:5px;background:#211a2c;font-size:8px;line-height:1.35;white-space:normal;text-align:center;overflow-wrap:anywhere}
 .telegram-message-keyboard-row button:hover:not(:disabled){border-color:#9873d2;background:#30233f}
 .telegram-message-keyboard-row button:disabled{opacity:.42;cursor:not-allowed}
+
+
+/* Supplier price change timeline */
+.telegram-price-history{margin:0 10px 10px;border:1px solid #2d2933;border-radius:6px;overflow:hidden;background:#111014}
+.telegram-price-history-head{display:flex;align-items:center;justify-content:space-between;padding:8px 9px;border-bottom:1px solid #2c2932}
+.telegram-price-history-head b{color:#d8d1e4;font-size:8px}
+.telegram-price-history-head span{color:#85808e;font-size:7px}
+.telegram-price-history .telegram-empty.compact{padding:9px;font-size:8px}
+.telegram-price-change{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-bottom:1px solid #242129}
+.telegram-price-change:last-child{border-bottom:0}
+.telegram-price-change-info{display:flex;flex-direction:column;gap:3px;min-width:0}
+.telegram-price-change-info b{color:#ded9e7;font-size:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.telegram-price-change-info small{color:#797582;font-size:7px}
+.telegram-price-change-values{display:flex;align-items:flex-end;flex-direction:column;gap:3px;white-space:nowrap}
+.telegram-price-change-values span{color:#aca6b7;font-size:8px}
+.telegram-price-change-values strong{font-size:8px}
+.telegram-price-change-values strong.increase{color:#ed9d9d}
+.telegram-price-change-values strong.decrease{color:#79c99d}
