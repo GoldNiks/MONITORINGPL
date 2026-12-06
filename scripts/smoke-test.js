@@ -283,6 +283,13 @@ try {
     });
     assert.equal(disconnectedRun.status, 400, "A live monitor run must require a connected user account");
 
+    const disconnectedButton = await fetch(telegramBase + "/api/telegram/button", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "sandromania_bot", messageId: 1, rowIndex: 0, buttonIndex: 0 })
+    });
+    assert.equal(disconnectedButton.status, 400, "Manual supplier keyboard actions must require a connected user account");
+
     const migratedHistory = await (await fetch(telegramBase + "/api/telegram/messages?username=legacy_supplier")).json();
     assert.equal(migratedHistory.messages[0]?.text, "Old 1.2.8 message", "Existing Telegram history must survive the 1.2.8 database migration");
     assert.equal(migratedHistory.messages[0]?.replyMarkup, null, "Old messages must receive a null keyboard after migration");
