@@ -332,13 +332,30 @@ if (!gotSingleInstanceLock) {
         }
       };
 
+      const telegramAccountFile = path.join(telegramSecretsDirectory, "telegram-account-session.bin");
+      const telegramAccountStore = {
+        load: () => {
+          if (!fs.existsSync(telegramAccountFile)) return null;
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище Telegram-сессии.");
+          return safeStorage.decryptString(fs.readFileSync(telegramAccountFile));
+        },
+        save: (value) => {
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище Telegram-сессии.");
+          fs.mkdirSync(telegramSecretsDirectory, { recursive: true });
+          fs.writeFileSync(telegramAccountFile, safeStorage.encryptString(String(value)));
+        },
+        clear: () => {
+          fs.rmSync(telegramAccountFile, { force: true });
+        }
+      };
+
       const { startServer } = await import("../server.js");
       apiServer = await startServer({
         host: "127.0.0.1",
         port: app.isPackaged ? PACKAGED_API_PORT : 3001,
         databaseFile,
         serveStatic: app.isPackaged,
-        telegramTokenStore
+        telegramAccountStore
       });
       log("Local API started", { host: apiServer.host, port: apiServer.port });
 
