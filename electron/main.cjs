@@ -154,6 +154,10 @@ if (!gotSingleInstanceLock) {
       });
       mainWindow.webContents.on("render-process-gone", (_event, details) => {
         log("Renderer process exited:", details);
+        if (smokeTestMode) {
+          shutdown().finally(() => app.exit(1));
+          return;
+        }
         showRendererError(mainWindow, new Error("Процесс интерфейса завершился: " + JSON.stringify(details)));
       });
       mainWindow.on("closed", () => { mainWindow = null; });
@@ -191,6 +195,11 @@ if (!gotSingleInstanceLock) {
       }
     } catch (error) {
       log("AI Shop Hub startup failed:", error);
+      if (smokeTestMode) {
+        await shutdown();
+        app.exit(1);
+        return;
+      }
       dialog.showErrorBox(
         "AI Shop Hub не удалось запустить",
         error?.stack || error?.message || String(error)
