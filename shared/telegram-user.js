@@ -15,7 +15,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-const SAFE_MENU_LABEL = /(?:каталог|товар|ассортимент|тариф|подписк|пакет|цен[аы]?|прайс|остат|налич|products?|catalog|prices?|stock|availability)/i;
+const SAFE_MENU_LABEL = /(?:каталог|ассортимент|цен[аы]?|прайс|остат|налич|^товар(?:ы)?$|^products?$|^catalog$|^prices?$|^stock$|^availability$)/i;
 const UNSAFE_MENU_LABEL = /(?:купить|покуп|заказ|оплат|плат[её]ж|пополн|активир|вывод|checkout|purchase|order|payment|pay|buy|withdraw|balance)/i;
 
 function markupForUi(markup) {
