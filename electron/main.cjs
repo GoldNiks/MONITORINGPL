@@ -56,7 +56,7 @@ async function waitForRenderer(window) {
 }
 
 async function runUiFunctionalSmoke(window) {
-  const script = String.raw\`(async () => {
+  const script = `(async () => {
     const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const setValue = (element, value) => {
       if (!element) throw new Error("Missing UI field while running functional smoke test.");
@@ -157,7 +157,7 @@ async function runUiFunctionalSmoke(window) {
       stockUnchanged: offer.stock,
       supplierBalanceUnchanged: supplier.balance
     };
-  })()\`;
+  })()`;
   const result = await window.webContents.executeJavaScript(script, true);
   if (!result?.localRequestCreated) throw new Error("Packaged UI functional smoke test returned an invalid result.");
   return result;
