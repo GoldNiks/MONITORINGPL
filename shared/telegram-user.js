@@ -443,20 +443,27 @@ export function createTelegramUserConnector({
 
   async function restore() {
     if (!accountStore || typeof accountStore.load !== "function") return state();
-    let raw = null;
+    let restoreClient = null;
     try {
-      raw = await accountStore.load();
+      const raw = await accountStore.load();
       if (!raw) return state();
       const saved = typeof raw === "string" ? JSON.parse(raw) : raw;
       if (!saved?.apiId || !saved?.apiHash || !saved?.session) return state();
       const built = await buildClient(saved, saved.session);
-      await built.telegramClient.connect();
-      if (!(await built.telegramClient.checkAuthorization())) {
+      restoreClient = built.telegramClient;
+      await restoreClient.connect();
+      if (!(await restoreClient.checkAuthorization())) {
         throw new Error("Сохранённая Telegram-сессия больше не авторизована. Подключи аккаунт заново.");
       }
-      await activateClient(built.telegramClient, built, saved);
+      await activateClient(restoreClient, built, saved);
+      restoreClient = null;
       return state();
     } catch (error) {
+      if (restoreClient) {
+        try { await restoreClient.disconnect(); } catch {}
+      }
+      client = null;
+      account = null;
       lastError = error?.message || "Не удалось восстановить Telegram-сессию.";
       await onStatus(state());
       return state();
