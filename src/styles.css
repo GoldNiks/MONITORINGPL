@@ -108,3 +108,5 @@
 .telegram-monitor-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;margin-top:7px;color:#73737d;font-size:7px}
 .telegram-chat-tools>span{align-self:center;color:#81818b;font-size:8px}
 @media(max-width:700px){.telegram-monitor-toolbar{align-items:flex-start;flex-direction:column}.telegram-monitor-fields{grid-template-columns:1fr 80px}.telegram-monitor-fields .telegram-monitor-toggle{grid-column:1}.telegram-monitor-fields button{min-height:30px}.telegram-monitor-meta{flex-direction:column}}
+
+.telegram-security-warning{display:flex;align-items:flex-start;gap:7px;padding:8px 10px;color:#c49c74;border:1px solid #403022;border-radius:6px;background:#1f1811;font-size:8px;line-height:1.55}.telegram-security-warning svg{flex:0 0 auto;margin-top:1px}
