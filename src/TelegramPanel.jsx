@@ -348,7 +348,7 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
               {keyboard.map((row, rowIndex) => <div className="telegram-message-keyboard-row" key={rowIndex}>
                 {(Array.isArray(row) ? row : []).map((button, buttonIndex) => {
                   const type = String(button.type || "");
-                  const canClick = Boolean(button.hasCallback) || type === "KeyboardButton";
+                  const canClick = Boolean(button.hasCallback) || /Callback/i.test(type) || type === "KeyboardButton";
                   const key = [message.id, rowIndex, buttonIndex].join(":");
                   return <button
                     type="button"
