@@ -214,7 +214,7 @@ export function createTelegramUserConnector({
     }
   }
 
-  async function attachEvents(NewMessage, Api) {
+  async function attachEvents(NewMessage, EditedMessage, Api) {
     await detachEvents();
     eventBuilder = new NewMessage({ incoming: true });
     editEventBuilder = new EditedMessage({ incoming: true });
@@ -269,7 +269,7 @@ export function createTelegramUserConnector({
     lastError = "";
     autoFollowCounts.clear();
     autoFollowSeen.clear();
-    await attachEvents(libraries.NewMessage, libraries.Api);
+    await attachEvents(libraries.NewMessage, libraries.EditedMessage, libraries.Api);
     await persistSession();
     await onStatus(state());
     return state();
