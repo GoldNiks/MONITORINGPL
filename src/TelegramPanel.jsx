@@ -222,7 +222,7 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
         </span>
       </div>
 
-      {!status.connected && !challenge && <form className="form telegram-login-form" onSubmit={startLogin}>
+      {!status.connected && (!challenge || challenge === "error") && <form className="form telegram-login-form" onSubmit={startLogin}>
         <div className="telegram-login-info">
           <ShieldCheck size={15} />
           <span>API ID и API Hash получаются для твоего Telegram-аккаунта в <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">my.telegram.org/apps</a>. Сессия хранится локально в Windows DPAPI.</span>
