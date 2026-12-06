@@ -11,8 +11,7 @@
     "dev": "concurrently -k -n WEB,DESKTOP \"npm:dev:web\" \"npm:dev:desktop\"",
     "build": "vite build",
     "test": "node scripts/smoke-test.js",
-    "dist:win": "npm run build && electron-builder --win nsis --x64",
-    "postinstall": "electron-builder install-app-deps"
+    "dist:win": "npm run build && electron-builder --win nsis --x64"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",
@@ -51,7 +50,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "AI-Shop-Hub-Setup-${version}-${arch}.${ext}"
