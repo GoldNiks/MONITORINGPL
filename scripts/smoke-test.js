@@ -259,6 +259,49 @@ try {
   // Exercise account-level Telegram monitor API without sending live login details.
   let savedTelegramSession = null;
   let clearedTelegramSession = false;
+  let fakeTelegramClient = null;
+  const fakeTelegramEvents = [];
+
+  class FakeTelegramSession {
+    constructor(value = "") { this.value = value; }
+    save() { return "fake-mtproto-session"; }
+  }
+  class FakeNewMessage {
+    constructor(options) { this.kind = "new-message"; this.options = options; }
+  }
+  class FakeEditedMessage {
+    constructor(options) { this.kind = "edited-message"; this.options = options; }
+  }
+  class FakeTelegramClient {
+    constructor(session, apiId, apiHash) {
+      fakeTelegramClient = this;
+      this.session = session;
+      this.apiId = apiId;
+      this.apiHash = apiHash;
+      this.handlers = [];
+    }
+    async connect() {}
+    async checkAuthorization() { return true; }
+    async getMe() { return { bot: false, firstName: "Smoke", username: "smoke_test_user" }; }
+    async start(options) {
+      const code = await options.phoneCode();
+      if (code !== "12345") throw new Error("Unexpected fake Telegram verification code.");
+    }
+    addEventHandler(handler, builder) {
+      this.handlers.push({ handler, builder });
+      fakeTelegramEvents.push(builder.kind);
+    }
+    removeEventHandler() {}
+    async disconnect() {}
+    async sendMessage() { return { id: 700 }; }
+    async getInputEntity(username) { return { username }; }
+    async getMessages(_peer, params) {
+      const entry = this.mockMessages?.get(Number(params.ids));
+      return entry ? [entry] : [];
+    }
+    async invoke() { return { ok: true }; }
+  }
+
   const telegramServer = await startTelegramServer({
     host: "127.0.0.1",
     port: 0,
@@ -268,7 +311,14 @@ try {
       load: async () => savedTelegramSession,
       save: async (value) => { savedTelegramSession = value; },
       clear: async () => { savedTelegramSession = null; clearedTelegramSession = true; }
-    }
+    },
+    telegramLibraryLoader: async () => ({
+      TelegramClient: FakeTelegramClient,
+      StringSession: FakeTelegramSession,
+      NewMessage: FakeNewMessage,
+      EditedMessage: FakeEditedMessage,
+      Api: {}
+    })
   });
   try {
     const telegramBase = "http://" + telegramServer.host + ":" + telegramServer.port;
@@ -320,11 +370,162 @@ try {
     assert.equal(migratedHistory.messages[0]?.text, "Old 1.2.8 message", "Existing Telegram history must survive the 1.2.8 database migration");
     assert.equal(migratedHistory.messages[0]?.replyMarkup, null, "Old messages must receive a null keyboard after migration");
 
+    // A manually created offer with the same title as a supplier item must not be overwritten.
+    const beforeCatalog = await (await fetch(telegramBase + "/api/database")).json();
+    const manualClaude = {
+      id: "manual-claude",
+      supplierId: "sandromania",
+      title: "Claude Pro",
+      category: "Claude",
+      subtitle: "Manual card",
+      kind: "Manual",
+      price: 999,
+      stock: 3,
+      minOrder: 1,
+      maxOrder: 10,
+      description: "Manually entered product",
+      apiAvailable: false
+    };
+    const manualDatabase = {
+      ...beforeCatalog.database,
+      offers: [...beforeCatalog.database.offers, manualClaude]
+    };
+    const savedManual = await saveDatabase(telegramServer.port, manualDatabase, beforeCatalog.updatedAt);
+    assert.equal(savedManual.status, 200, "A manual offer must be persisted before Telegram import.");
+
+    const loginStart = await fetch(telegramBase + "/api/telegram/login/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        apiId: 123456,
+        apiHash: "0123456789abcdef0123456789abcdef",
+        phone: "+79990000000"
+      })
+    });
+    assert.equal(loginStart.status, 200, "A fake MTProto login must reach the code challenge.");
+    const loginState = await loginStart.json();
+    assert.equal(loginState.status.loginStep, "code");
+
+    const loginCode = await fetch(telegramBase + "/api/telegram/login/code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: "12345" })
+    });
+    assert.equal(loginCode.status, 200, "The fake verification code must be accepted.");
+
+    let connected = false;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const status = await (await fetch(telegramBase + "/api/telegram/status")).json();
+      if (status.status.connected) { connected = true; break; }
+      await delay(5);
+    }
+    assert.equal(connected, true, "Telegram user session must activate after verification.");
+    assert.deepEqual(fakeTelegramEvents, ["new-message", "edited-message"]);
+
+    const messageHandler = fakeTelegramClient.handlers.find((entry) => entry.builder.kind === "new-message")?.handler;
+    const editedHandler = fakeTelegramClient.handlers.find((entry) => entry.builder.kind === "edited-message")?.handler;
+    assert.equal(typeof messageHandler, "function", "The server must subscribe to incoming messages.");
+    assert.equal(typeof editedHandler, "function", "The server must subscribe to message edits.");
+
+    const botSender = async () => ({ bot: true, username: "sandromania_bot" });
+    const date1 = new Date("2026-12-06T12:00:00.000Z");
+    await messageHandler({
+      isPrivate: true,
+      message: {
+        id: 101, date: date1,
+        text: "GPT Plus — 100 ₽ — остаток: 10 шт.",
+        replyMarkup: null,
+        getSender: botSender
+      }
+    });
+    let importedDatabase = await getDatabase(telegramServer.port);
+    const importedGpt = importedDatabase.database.offers.find((offer) => offer.telegramManaged && offer.title === "GPT Plus");
+    assert.ok(importedGpt, "A supplier message must create a Telegram-managed product.");
+    assert.equal(importedGpt.price, 100);
+    assert.equal(importedGpt.stock, 10);
+    assert.equal(importedGpt.manualPriceOverride, false);
+    assert.equal(importedGpt.manualStockOverride, false);
+
+    await editedHandler({
+      isPrivate: true,
+      message: {
+        id: 101, date: date1,
+        editDate: new Date("2026-12-06T12:01:00.000Z"),
+        text: "GPT Plus — 90 ₽ — остаток: 7 шт.",
+        replyMarkup: null,
+        getSender: botSender
+      }
+    });
+    importedDatabase = await getDatabase(telegramServer.port);
+    const changedGpt = importedDatabase.database.offers.find((offer) => offer.id === importedGpt.id);
+    assert.equal(changedGpt.price, 90, "An edited supplier message must update an imported price.");
+    assert.equal(changedGpt.stock, 7, "An edited supplier message must update an imported stock value.");
+
+    const priceHistory = await (await fetch(telegramBase + "/api/telegram/price-changes?username=sandromania_bot")).json();
+    assert.equal(priceHistory.changes.length, 1, "The price update must appear in the supplier price history.");
+    assert.equal(priceHistory.changes[0].oldPrice, 100);
+    assert.equal(priceHistory.changes[0].newPrice, 90);
+    assert.equal(priceHistory.changes[0].delta, -10);
+
+    // Manually pinned values must remain untouched by the next supplier update.
+    const beforePin = await getDatabase(telegramServer.port);
+    const pinnedDatabase = {
+      ...beforePin.database,
+      offers: beforePin.database.offers.map((offer) => offer.id === changedGpt.id
+        ? {
+            ...offer,
+            price: 85,
+            stock: 5,
+            manualPriceOverride: true,
+            manualStockOverride: true,
+            stockStatus: "manual_override"
+          }
+        : offer)
+    };
+    const pinSave = await saveDatabase(telegramServer.port, pinnedDatabase, beforePin.updatedAt);
+    assert.equal(pinSave.status, 200, "Manual price and stock overrides must save.");
+    await editedHandler({
+      isPrivate: true,
+      message: {
+        id: 101, date: date1,
+        editDate: new Date("2026-12-06T12:02:00.000Z"),
+        text: "GPT Plus — 80 ₽ — остаток: 2 шт.",
+        replyMarkup: null,
+        getSender: botSender
+      }
+    });
+    importedDatabase = await getDatabase(telegramServer.port);
+    const stillPinned = importedDatabase.database.offers.find((offer) => offer.id === changedGpt.id);
+    assert.equal(stillPinned.price, 85, "A pinned manual price must not be overwritten.");
+    assert.equal(stillPinned.stock, 5, "A pinned manual stock value must not be overwritten.");
+    assert.equal(stillPinned.stockStatus, "manual_override");
+    const unchangedPriceHistory = await (await fetch(telegramBase + "/api/telegram/price-changes?username=sandromania_bot")).json();
+    assert.equal(unchangedPriceHistory.changes.length, 1, "Pinned prices must not produce automatic price-change entries.");
+
+    // A manual product must remain unchanged, while Telegram gets its own managed row.
+    await messageHandler({
+      isPrivate: true,
+      message: {
+        id: 102,
+        date: new Date("2026-12-06T12:03:00.000Z"),
+        text: "Claude Pro — 300 ₽ — остаток: 5 шт.",
+        replyMarkup: null,
+        getSender: botSender
+      }
+    });
+    importedDatabase = await getDatabase(telegramServer.port);
+    const untouchedManualClaude = importedDatabase.database.offers.find((offer) => offer.id === "manual-claude");
+    assert.equal(untouchedManualClaude.price, 999, "A manual offer with the same title must not be overwritten.");
+    assert.equal(untouchedManualClaude.stock, 3);
+    assert.ok(importedDatabase.database.offers.some((offer) =>
+      offer.telegramManaged && offer.title === "Claude Pro" && offer.id !== "manual-claude"
+    ), "The Telegram product must be stored as its own managed offer.");
+
     const disconnectedTelegram = await fetch(telegramBase + "/api/telegram/disconnect", { method: "POST" });
     assert.equal(disconnectedTelegram.status, 200, "Telegram disconnect route must succeed");
     assert.equal(clearedTelegramSession, true, "Disconnect must clear the encrypted user-session storage adapter");
     const finalTelegramStatus = await (await fetch(telegramBase + "/api/telegram/status")).json();
-    assert.equal(finalTelegramStatus.status.connected, false, "Disconnected status must not retain an active user session");
+    assert.equal(finalTelegramStatus.status.connected, false, "Disconnected status must not retain an active user session.");
   } finally {
     await telegramServer.close();
   }
