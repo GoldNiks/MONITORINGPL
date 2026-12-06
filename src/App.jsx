@@ -249,10 +249,11 @@ export default function App() {
   const clearFilters = () => { setActiveSupplier("all"); setActiveCategory("Все"); setQuery(""); setOnlyStock(false); setOnlyApi(false); };
   const clearSamples = () => {
     if (!window.confirm("Удалить все примерные товары и площадки?")) return;
+    const demoSupplierIds = new Set(db.suppliers.filter((supplier) => supplier.demo).map((supplier) => supplier.id));
     setDb({
       sampleData: false,
       suppliers: db.suppliers.filter((supplier) => !supplier.demo),
-      offers: db.offers.filter((offer) => !offer.demo),
+      offers: db.offers.filter((offer) => !offer.demo && !demoSupplierIds.has(offer.supplierId)),
       purchases: db.purchases
     });
     setActiveSupplier("all"); setActiveCategory("Все"); setActiveId(null);
@@ -277,12 +278,13 @@ export default function App() {
   };
 
   const deleteSupplier = (supplier) => {
-    if (!window.confirm("Удалить " + supplier.name + " и все его товары?")) return;
+    if (!window.confirm("Удалить " + supplier.name + " и все его товары?")) return false;
     const offers = db.offers.filter((o) => o.supplierId !== supplier.id);
     setDb((d) => ({ ...d, sampleData: false, suppliers: d.suppliers.filter((s) => s.id !== supplier.id), offers }));
     if (activeSupplier === supplier.id) setActiveSupplier("all");
     if (chosen?.supplierId === supplier.id) setActiveId(offers[0]?.id || null);
     toastMsg("Площадка удалена.");
+    return true;
   };
 
   const openSupplier = (supplier) => {
@@ -459,7 +461,7 @@ export default function App() {
           <div className="balance-line"><span>Баланс в магазине</span><strong>{money(chosenSupplier.balance || 0)}</strong></div>
           <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Покупка по API: {chosen.apiAvailable && chosenSupplier.apiEnabled ? "Заявлена" : "Не подтверждена"}</li></ul></div></div>
           <div className="detail-bottom">
-            <button className="buy-button" disabled={Number(chosen.stock) < 1} onClick={() => { setQuantity(String(chosen.minOrder || 1)); setMemo(""); setModal("purchase"); }}><ShoppingCart size={14} /> Создать заявку</button>
+            <button className="buy-button" disabled={Number(chosen.stock) < Number(chosen.minOrder || 1)} onClick={() => { setQuantity(String(chosen.minOrder || 1)); setMemo(""); setModal("purchase"); }}><ShoppingCart size={14} /> Создать заявку</button>
             <button className="telegram-button" onClick={() => window.open("https://t.me/" + chosenSupplier.username.replace(/^@/, ""), "_blank", "noopener,noreferrer")}><ExternalLink size={13} /> Открыть в Telegram</button>
             <div className="detail-actions"><button onClick={() => openOffer(chosen)}><Pencil size={12} /> Изменить</button><button onClick={() => deleteOffer(chosen)}><Trash2 size={12} /> Удалить</button></div>
             <small className="caveat">Покупка пока создаёт локальную заявку. Реальная отправка боту и оплата не подключены.</small>
@@ -479,7 +481,7 @@ export default function App() {
         <div className="form-note"><AlertCircle size={13} /> Для реального мониторинга и заказа нужны документация и ключ Partner API этого магазина.</div>
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><Check size={13} /> Сохранить</button></div>
       </form>
-      {editId && <button className="delete-shop" onClick={() => { const s = db.suppliers.find((x) => x.id === editId); if (s) deleteSupplier(s); setModal(""); }}><Trash2 size={13} /> Удалить площадку</button>}
+      {editId && <button className="delete-shop" onClick={() => { const s = db.suppliers.find((x) => x.id === editId); if (s && deleteSupplier(s)) setModal(""); }}><Trash2 size={13} /> Удалить площадку</button>}
     </Modal>}
 
     {modal === "offer" && <Modal title={editId ? "Изменить товар" : "Добавить товар"} note="Заполни карточку предложения поставщика." onClose={() => setModal("")}>

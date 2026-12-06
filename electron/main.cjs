@@ -7,6 +7,7 @@ let mainWindow = null;
 let shuttingDown = false;
 let logFile = null;
 const smokeTestMode = process.argv.includes("--smoke-test");
+const PACKAGED_API_PORT = 38471;
 
 function log(...values) {
   const line = new Date().toISOString() + " " + values.map((value) => {
@@ -38,13 +39,16 @@ async function waitForRenderer(window) {
     if (window.isDestroyed()) throw new Error("Окно приложения было закрыто во время запуска.");
     try {
       lastState = await window.webContents.executeJavaScript(
-        '(() => { const root = document.getElementById("root"); const app = root?.querySelector(".app"); return { readyState: document.readyState, rootFound: !!root, mounted: !!app && app.dataset.databaseReady === "true" && !!app.querySelector(".top-header") && !!app.querySelector(".workspace") && !!app.querySelector(".statusbar"), errorBoundaryVisible: !!root?.querySelector("main"), title: document.title }; })()',
+        '(() => { const root = document.getElementById("root"); const app = root?.querySelector(".app"); const error = root?.querySelector(".startup-error"); const rect = app?.getBoundingClientRect(); return { readyState: document.readyState, rootFound: !!root, mounted: !!app && app.dataset.databaseReady === "true" && !!app.querySelector(".top-header") && !!app.querySelector(".workspace") && !!app.querySelector(".statusbar") && !!rect && rect.width > 0 && rect.height > 0, appWidth: rect?.width || 0, appHeight: rect?.height || 0, errorBoundaryVisible: !!error, errorText: error?.querySelector("pre")?.innerText || null, title: document.title }; })()',
         true
       );
-      if (lastState && lastState.mounted) return lastState;
     } catch (error) {
       lastState = { probeError: error.message };
     }
+    if (lastState?.errorBoundaryVisible) {
+      throw new Error("React не смог отрисовать интерфейс: " + (lastState.errorText || "ошибка рендеринга"));
+    }
+    if (lastState && lastState.mounted) return lastState;
     await pause(250);
   }
 
@@ -90,7 +94,7 @@ process.on("uncaughtException", (error) => {
   if (!smokeTestMode) {
     dialog.showErrorBox("AI Shop Hub — критическая ошибка", error?.stack || error?.message || String(error));
   }
-  app.exit(1);
+  shutdown().finally(() => app.exit(1));
 });
 process.on("unhandledRejection", (error) => {
   log("Unhandled main-process rejection:", error);
@@ -133,7 +137,7 @@ if (!gotSingleInstanceLock) {
       const { startServer } = await import("../server.js");
       apiServer = await startServer({
         host: "127.0.0.1",
-        port: app.isPackaged ? 0 : 3001,
+        port: app.isPackaged ? PACKAGED_API_PORT : 3001,
         databaseFile,
         serveStatic: app.isPackaged
       });
@@ -192,7 +196,16 @@ if (!gotSingleInstanceLock) {
         const rendererState = await waitForRenderer(mainWindow);
         log("Renderer mounted successfully", rendererState);
         if (smokeTestMode) {
-          log("PACKAGED ELECTRON SMOKE TEST PASSED");
+          mainWindow.show();
+          await pause(500);
+          const visibleState = await mainWindow.webContents.executeJavaScript(
+            '(() => { const app = document.querySelector("#root .app"); const rect = app?.getBoundingClientRect(); return { width: rect?.width || 0, height: rect?.height || 0, ready: app?.dataset.databaseReady === "true" }; })()',
+            true
+          );
+          if (!mainWindow.isVisible() || !visibleState.ready || visibleState.width <= 0 || visibleState.height <= 0) {
+            throw new Error("Окно Electron не стало видимым или приложение не заняло клиентскую область: " + JSON.stringify(visibleState));
+          }
+          log("PACKAGED ELECTRON VISIBLE WINDOW SMOKE TEST PASSED", visibleState);
           await shutdown();
           app.exit(0);
           return;
@@ -234,8 +247,14 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  app.on("before-quit", () => {
-    shutdown();
+  let allowQuitAfterShutdown = false;
+  app.on("before-quit", (event) => {
+    if (allowQuitAfterShutdown) return;
+    event.preventDefault();
+    shutdown().finally(() => {
+      allowQuitAfterShutdown = true;
+      app.quit();
+    });
   });
 
   app.on("window-all-closed", () => {
@@ -243,16 +262,20 @@ if (!gotSingleInstanceLock) {
   });
 }
 
-async function shutdown() {
-  if (shuttingDown) return;
+let shutdownPromise = null;
+function shutdown() {
+  if (shutdownPromise) return shutdownPromise;
   shuttingDown = true;
-  if (apiServer) {
-    const current = apiServer;
-    apiServer = null;
-    try {
-      await current.close();
-    } catch (error) {
-      log("Error closing local database:", error);
+  shutdownPromise = (async () => {
+    if (apiServer) {
+      const current = apiServer;
+      apiServer = null;
+      try {
+        await current.close();
+      } catch (error) {
+        log("Error closing local database:", error);
+      }
     }
-  }
+  })();
+  return shutdownPromise;
 }

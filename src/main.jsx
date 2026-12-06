@@ -20,7 +20,7 @@ class StartupErrorBoundary extends React.Component {
   render() {
     if (this.state.error) {
       return (
-        <main style={{
+        <main className="startup-error" style={{
           minHeight: "100vh", boxSizing: "border-box", padding: "48px",
           background: "#09090b", color: "#f4f4f5", fontFamily: "Segoe UI, Arial, sans-serif"
         }}>

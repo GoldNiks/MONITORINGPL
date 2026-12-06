@@ -48,8 +48,8 @@ jobs:
               }
             }
           }
-          if ($counts.high -gt 0 -or $counts.critical -gt 0) {
-            throw "High or critical npm vulnerabilities must be resolved before release."
+          if ($counts.low -gt 0 -or $counts.moderate -gt 0 -or $counts.high -gt 0 -or $counts.critical -gt 0) {
+            throw "npm audit found unresolved vulnerabilities; release is blocked."
           }
 
       - name: Test SQLite persistence
@@ -77,12 +77,12 @@ jobs:
       - name: Pack portable Windows application
         shell: pwsh
         run: |
-          Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/AI-Shop-Hub-1.2.1-Windows-Portable.zip" -CompressionLevel Optimal
+          Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/AI-Shop-Hub-1.2.2-Windows-Portable.zip" -CompressionLevel Optimal
 
       - name: Upload portable Windows application
         uses: actions/upload-artifact@v4
         with:
           name: AI-Shop-Hub-Windows-Portable
-          path: release/AI-Shop-Hub-1.2.1-Windows-Portable.zip
+          path: release/AI-Shop-Hub-1.2.2-Windows-Portable.zip
           if-no-files-found: error
           retention-days: 30
