@@ -434,6 +434,10 @@ if (!gotSingleInstanceLock) {
           log("PACKAGED ELECTRON VISIBLE WINDOW SMOKE TEST PASSED", visibleState);
           const uiState = await runUiFunctionalSmoke(mainWindow);
           log("PACKAGED ELECTRON UI CRUD SMOKE TEST PASSED", uiState);
+          if (smokeTestMode && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.destroy();
+            mainWindow = null;
+          }
           await shutdown();
           app.exit(0);
           return;
@@ -442,6 +446,10 @@ if (!gotSingleInstanceLock) {
       } catch (error) {
         log("Renderer did not mount:", error);
         if (smokeTestMode) {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.destroy();
+            mainWindow = null;
+          }
           await shutdown();
           app.exit(1);
           return;
@@ -455,6 +463,10 @@ if (!gotSingleInstanceLock) {
     } catch (error) {
       log("AI Shop Hub startup failed:", error);
       if (smokeTestMode) {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.destroy();
+          mainWindow = null;
+        }
         await shutdown();
         app.exit(1);
         return;

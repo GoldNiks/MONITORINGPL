@@ -96,6 +96,14 @@ export function validateDatabase(value) {
     if (offer.apiAvailable !== undefined && typeof offer.apiAvailable !== "boolean") {
       return "Флаг API товара должен быть логическим значением.";
     }
+    if (offer.telegramManaged !== undefined && typeof offer.telegramManaged !== "boolean") {
+      return "Флаг управления товаром через Telegram должен быть логическим значением.";
+    }
+    for (const field of ["manualPriceOverride", "manualStockOverride"]) {
+      if (offer[field] !== undefined && typeof offer[field] !== "boolean") {
+        return "Флаги ручного закрепления цены и остатка должны быть логическими значениями.";
+      }
+    }
   }
 
   const purchaseIds = new Set();

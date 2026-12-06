@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
+import { mergeDatabaseSnapshots } from "../shared/database-merge.js";
 import TelegramPanel from "./TelegramPanel.jsx";
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Download,
@@ -78,7 +79,7 @@ export default function App() {
   const [editId, setEditId] = useState(null);
   const [toast, setToast] = useState("");
   const [supplierForm, setSupplierForm] = useState({ name: "", username: "", balance: "0", apiEnabled: false });
-  const [offerForm, setOfferForm] = useState({ supplierId: "", title: "", category: "ChatGPT & Codex", subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false });
+  const [offerForm, setOfferForm] = useState({ supplierId: "", title: "", category: "ChatGPT & Codex", subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false, manualPriceOverride: false, manualStockOverride: false });
   const [quantity, setQuantity] = useState("1");
   const [memo, setMemo] = useState("");
   const [collapsed, setCollapsed] = useState({});
@@ -87,6 +88,9 @@ export default function App() {
   const searchRef = useRef(null);
   const saveQueueRef = useRef(Promise.resolve());
   const backendUpdatedAtRef = useRef("");
+  const backendDatabaseRef = useRef(null);
+  const latestDatabaseRef = useRef(db);
+  latestDatabaseRef.current = db;
 
   useEffect(() => {
     let active = true;
@@ -101,6 +105,7 @@ export default function App() {
         if (validationError) throw new Error("Сохранённая база повреждена: " + validationError);
         if (active) {
           backendUpdatedAtRef.current = payload.updatedAt || "";
+          backendDatabaseRef.current = database;
           // A pending local snapshot means the previous save did not receive confirmation.
           // Restore it instead of silently overwriting it with an older SQLite snapshot.
           setDb(localBackup.pending ? localBackup.database : database);
@@ -152,16 +157,28 @@ export default function App() {
     const timer = window.setTimeout(() => {
       // Serialize writes so an older snapshot cannot finish after and overwrite a newer one.
       const task = saveQueueRef.current.catch(() => {}).then(async () => {
+        const snapshot = latestDatabaseRef.current;
+        const baseUpdatedAt = backendUpdatedAtRef.current;
         const response = await fetch("/api/database", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ database: db })
+          body: JSON.stringify({ database: snapshot, baseUpdatedAt })
         });
+        const body = await response.json().catch(() => null);
+        if (response.status === 409 && body?.database && body?.updatedAt) {
+          const remote = normalizeLegacyDatabase(body.database);
+          const base = backendDatabaseRef.current || remote;
+          const merged = mergeDatabaseSnapshots(base, snapshot, remote);
+          backendDatabaseRef.current = remote;
+          backendUpdatedAtRef.current = body.updatedAt;
+          latestDatabaseRef.current = merged;
+          setDb(merged);
+          throw new Error("CONFLICT_RESOLVED");
+        }
         if (!response.ok) {
-          const body = await response.json().catch(() => null);
           throw new Error(body?.error || "SQLite save failed");
         }
-        return response.json();
+        return { ...body, snapshot };
       });
       saveQueueRef.current = task.catch(() => {});
 
@@ -169,6 +186,7 @@ export default function App() {
         .then((payload) => {
           if (!active) return;
           backendUpdatedAtRef.current = payload.updatedAt || backendUpdatedAtRef.current;
+          backendDatabaseRef.current = payload.snapshot;
           try {
             const current = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
             if (current?.revision === revision) {
@@ -185,7 +203,7 @@ export default function App() {
           setDatabaseMode("SQLite");
         })
         .catch((error) => {
-          console.error("SQLite backend save failed:", error);
+          if (error?.message !== "CONFLICT_RESOLVED") console.error("SQLite backend save failed:", error);
           if (active) {
             setSaved(false);
             setDatabaseMode("Резерв браузера · ожидает синхронизации");
@@ -204,14 +222,17 @@ export default function App() {
     let active = true;
     const syncCatalog = async () => {
       if (!active || !saved) return;
+      const localSnapshot = latestDatabaseRef.current;
       try {
         const response = await fetch("/api/database");
         if (!response.ok) return;
         const payload = await response.json();
+        if (!active || latestDatabaseRef.current !== localSnapshot) return;
         if (!payload?.updatedAt || payload.updatedAt === backendUpdatedAtRef.current) return;
         const nextDatabase = normalizeLegacyDatabase(payload.database);
         if (validateDatabase(nextDatabase)) return;
         backendUpdatedAtRef.current = payload.updatedAt;
+        backendDatabaseRef.current = nextDatabase;
         setDb(nextDatabase);
       } catch (error) {
         console.warn("Could not sync Telegram catalog updates:", error);
@@ -332,10 +353,13 @@ export default function App() {
       supplierId: offer.supplierId, title: offer.title, category: offer.category, subtitle: offer.subtitle || "",
       price: String(offer.price), stock: String(offer.stock), minOrder: String(offer.minOrder || 1),
       maxOrder: String(offer.maxOrder || 100), kind: offer.kind || "Standard", description: offer.description || "",
-      apiAvailable: Boolean(offer.apiAvailable)
+      apiAvailable: Boolean(offer.apiAvailable),
+      manualPriceOverride: Boolean(offer.manualPriceOverride),
+      manualStockOverride: Boolean(offer.manualStockOverride)
     } : {
       supplierId: activeSupplier !== "all" ? activeSupplier : db.suppliers[0].id, title: "", category: "ChatGPT & Codex",
-      subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false
+      subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false,
+      manualPriceOverride: false, manualStockOverride: false
     });
     setModal("offer");
   };
@@ -354,7 +378,26 @@ export default function App() {
     if (!suppliersById.has(offerForm.supplierId)) return toastMsg("Выбери поставщика.");
     const id = editId || "item-" + crypto.randomUUID();
     const existing = editId ? db.offers.find((offer) => offer.id === editId) : null;
-    const item = { ...existing, ...offerForm, id, title: offerForm.title.trim(), subtitle: offerForm.subtitle.trim(), price, stock, minOrder, maxOrder, description: offerForm.description.trim(), apiAvailable: Boolean(offerForm.apiAvailable) };
+    const item = {
+      ...existing,
+      ...offerForm,
+      id,
+      title: offerForm.title.trim(),
+      subtitle: offerForm.subtitle.trim(),
+      price,
+      stock,
+      minOrder,
+      maxOrder,
+      description: offerForm.description.trim(),
+      apiAvailable: Boolean(offerForm.apiAvailable),
+      manualPriceOverride: Boolean(offerForm.manualPriceOverride),
+      manualStockOverride: Boolean(offerForm.manualStockOverride),
+      stockStatus: offerForm.manualStockOverride
+        ? "manual_override"
+        : existing?.manualStockOverride
+          ? "unknown"
+          : existing?.stockStatus
+    };
     setDb((d) => ({ ...d, sampleData: false, offers: editId ? d.offers.map((o) => o.id === editId ? item : o) : [...d.offers, item] }));
     setActiveId(id); setActiveSupplier("all"); setActiveCategory("Все"); setModal(""); setEditId(null);
     toastMsg("Предложение сохранено.");
@@ -530,6 +573,10 @@ export default function App() {
         <div className="two-fields"><Field label="Мин. заказ"><input type="number" min="1" value={offerForm.minOrder} onChange={(e) => setOfferForm({ ...offerForm, minOrder: e.target.value })} /></Field><Field label="Макс. заказ"><input type="number" min="1" value={offerForm.maxOrder} onChange={(e) => setOfferForm({ ...offerForm, maxOrder: e.target.value })} /></Field></div>
         <Field label="Описание"><textarea rows="3" maxLength={10000} value={offerForm.description} onChange={(e) => setOfferForm({ ...offerForm, description: e.target.value })} /></Field>
         <label className="check-card"><input type="checkbox" checked={offerForm.apiAvailable} onChange={(e) => setOfferForm({ ...offerForm, apiAvailable: e.target.checked })} /><span><b>У товара заявлена покупка через API</b><small>Фильтр по пометке, не реальная интеграция.</small></span></label>
+        {editId && db.offers.some((offer) => offer.id === editId && offer.telegramUpdatedAt) && <>
+          <label className="check-card"><input type="checkbox" checked={offerForm.manualPriceOverride} onChange={(e) => setOfferForm({ ...offerForm, manualPriceOverride: e.target.checked })} /><span><b>Закрепить ручную цену</b><small>Отключить автоматическое обновление цены от Telegram-поставщика.</small></span></label>
+          <label className="check-card"><input type="checkbox" checked={offerForm.manualStockOverride} onChange={(e) => setOfferForm({ ...offerForm, manualStockOverride: e.target.checked })} /><span><b>Закрепить ручной остаток</b><small>Отключить автоматическое обновление остатка от Telegram-поставщика.</small></span></label>
+        </>}
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><Check size={13} /> Сохранить товар</button></div>
       </form>
     </Modal>}

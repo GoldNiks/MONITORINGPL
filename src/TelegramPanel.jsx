@@ -26,6 +26,7 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
     connected: false, connecting: false, loginStep: "", accountName: null, accountUsername: null, lastError: ""
   });
   const [monitorRows, setMonitorRows] = useState([]);
+  const [priceChanges, setPriceChanges] = useState([]);
   const [messages, setMessages] = useState([]);
   const [selectedUsername, setSelectedUsername] = useState("");
   const [apiId, setApiId] = useState("");
@@ -40,18 +41,21 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [lastRun, setLastRun] = useState("");
+  const [clickingButton, setClickingButton] = useState("");
 
   const refresh = useCallback(async () => {
     try {
-      const [statusPayload, monitorPayload, messagePayload] = await Promise.all([
+      const [statusPayload, monitorPayload, messagePayload, pricePayload] = await Promise.all([
         api("/api/telegram/status"),
         api("/api/telegram/monitor/status"),
-        api("/api/telegram/messages?" + new URLSearchParams({ username: selectedUsername, limit: "50" }).toString())
+        api("/api/telegram/messages?" + new URLSearchParams({ username: selectedUsername, limit: "50" }).toString()),
+        api("/api/telegram/price-changes?" + new URLSearchParams({ username: selectedUsername, limit: "30" }).toString())
       ]);
       setStatus(statusPayload.status);
       const rows = Array.isArray(monitorPayload.suppliers) ? monitorPayload.suppliers : [];
       setMonitorRows(rows);
       setMessages(Array.isArray(messagePayload.messages) ? messagePayload.messages : []);
+      setPriceChanges(Array.isArray(pricePayload.changes) ? pricePayload.changes : []);
       setSettings((current) => {
         const next = { ...current };
         for (const supplier of rows) {
@@ -201,6 +205,31 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
     }
   };
 
+  const clickTelegramButton = async (message, rowIndex, buttonIndex, button) => {
+    const key = [message.id, rowIndex, buttonIndex].join(":");
+    const navigationOnly = /^(?:каталог|товары|ассортимент|категории|цены|прайс|остатки|наличие|назад|главное меню|помощь|products?|catalog|categories|prices?|stock|availability|back|main menu|help)$/i.test(String(button.text || "").trim());
+    const risky = !navigationOnly;
+    if (risky && !window.confirm(
+      "Поставщик предлагает действие «" + button.text + "». Оно может оформить заказ, открыть оплату или изменить баланс. Продолжить вручную?"
+    )) return;
+
+    setClickingButton(key);
+    setError("");
+    try {
+      await api("/api/telegram/button", {
+        username: message.supplierUsername,
+        messageId: message.messageId,
+        rowIndex,
+        buttonIndex
+      });
+      await refresh();
+    } catch (buttonError) {
+      setError(buttonError.message || "Не удалось выполнить кнопку поставщика.");
+    } finally {
+      setClickingButton("");
+    }
+  };
+
   const selectedSupplier = useMemo(
     () => monitorRows.find((supplier) => supplier.username === selectedUsername) || null,
     [monitorRows, selectedUsername]
@@ -312,11 +341,50 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
         </select>
         <span>{selectedSupplier?.lastMonitorStatus || ""}</span>
       </div>
+      <div className="telegram-price-history">
+        <div className="telegram-price-history-head"><b>История изменения цен</b><span>{priceChanges.length} изменений</span></div>
+        {!priceChanges.length ? <div className="telegram-empty compact">Пока нет зафиксированных изменений цен</div> : priceChanges.slice(0, 10).map((change) => {
+          const increased = Number(change.delta) > 0;
+          return <div className="telegram-price-change" key={change.id}>
+            <div className="telegram-price-change-info">
+              <b>{change.offerTitle}</b>
+              <small>{formatDate(change.createdAt)}</small>
+            </div>
+            <div className="telegram-price-change-values">
+              <span>{Number(change.oldPrice).toLocaleString("ru-RU")} ₽ → {Number(change.newPrice).toLocaleString("ru-RU")} ₽</span>
+              <strong className={increased ? "increase" : "decrease"}>{Number(change.oldPrice) === 0 ? "—" : (increased ? "+" : "") + Number(change.changePercent).toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + "%"}</strong>
+            </div>
+          </div>;
+        })}
+      </div>
       <div className="telegram-messages">
-        {!messages.length ? <div className="telegram-empty">Здесь появятся ответы Telegram-поставщика. Распознанные цены и остатки попадут в общий каталог.</div> : messages.slice(-24).map((message) => <div className={"telegram-message " + message.direction} key={message.id}>
-          <div className="telegram-message-meta"><span>{message.direction === "outgoing" ? "Запрос → @" + message.supplierUsername : "@" + message.supplierUsername}</span><time>{formatDate(message.createdAt)}</time></div>
-          <div className="telegram-message-text">{message.text}</div>
-        </div>)}
+        {!messages.length ? <div className="telegram-empty">Здесь появятся ответы Telegram-поставщика. Распознанные цены и остатки попадут в общий каталог.</div> : messages.slice(-24).map((message) => {
+          const keyboard = message.replyMarkup?.inline_keyboard || message.replyMarkup?.keyboard || [];
+          return <div className={"telegram-message " + message.direction} key={message.id}>
+            <div className="telegram-message-meta"><span>{message.direction === "outgoing" ? "Запрос → @" + message.supplierUsername : "@" + message.supplierUsername}</span><time>{formatDate(message.createdAt)}</time></div>
+            <div className="telegram-message-text">{message.text}</div>
+            {!!keyboard.length && <div className="telegram-message-keyboard">
+              <small>Кнопки поставщика</small>
+              {keyboard.map((row, rowIndex) => <div className="telegram-message-keyboard-row" key={rowIndex}>
+                {(Array.isArray(row) ? row : []).map((button, buttonIndex) => {
+                  const type = String(button.type || "");
+                  const canClick = Boolean(button.hasCallback) || /Callback/i.test(type) || type === "KeyboardButton";
+                  const key = [message.id, rowIndex, buttonIndex].join(":");
+                  return <button
+                    type="button"
+                    key={buttonIndex}
+                    disabled={!status.connected || !canClick || clickingButton === key || busy}
+                    title={!canClick ? "Эту специальную кнопку открой в Telegram" : "Выполнить действие в чате поставщика"}
+                    onClick={() => void clickTelegramButton(message, rowIndex, buttonIndex, button)}
+                  >
+                    {clickingButton === key ? <LoaderCircle size={11} className="telegram-spin" /> : null}
+                    {button.text}
+                  </button>;
+                })}
+              </div>)}
+            </div>}
+          </div>;
+        })}
       </div>
       <form className="telegram-compose" onSubmit={sendManual}>
         <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4096} placeholder="Дополнительная команда поставщику…" disabled={!status.connected || !selectedUsername} />

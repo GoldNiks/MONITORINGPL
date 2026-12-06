@@ -15,14 +15,15 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-const SAFE_MENU_LABEL = /(?:каталог|товар|ассортимент|тариф|подписк|пакет|цен[аы]?|прайс|остат|налич|products?|catalog|prices?|stock|availability)/i;
+const SAFE_MENU_LABEL = /(?:каталог|ассортимент|цен[аы]?|прайс|остат|налич|^товар(?:ы)?$|^products?$|^catalog$|^prices?$|^stock$|^availability$)/i;
 const UNSAFE_MENU_LABEL = /(?:купить|покуп|заказ|оплат|плат[её]ж|пополн|активир|вывод|checkout|purchase|order|payment|pay|buy|withdraw|balance)/i;
 
 function markupForUi(markup) {
   if (!markup || !Array.isArray(markup.rows)) return null;
   const rows = markup.rows.map((row) => (row.buttons || []).map((button) => ({
     text: String(button.text || "").slice(0, 100),
-    type: String(button.className || button.constructor?.name || "button")
+    type: String(button.className || button.constructor?.name || "button"),
+    hasCallback: Boolean(button.data)
   })));
   const className = String(markup.className || markup.constructor?.name || "");
   return /Inline/i.test(className)
@@ -34,11 +35,15 @@ export function createTelegramUserConnector({
   accountStore,
   onMessage = async () => {},
   onStatus = async () => {},
-  loginTimeoutMs = 180000
+  loginTimeoutMs = 180000,
+  libraryLoader = null,
+  actionIntervalMs = 2500
 } = {}) {
   let client = null;
   let account = null;
+  let telegramApi = null;
   let loginTask = null;
+  let pendingLoginClient = null;
   let currentCodeInput = null;
   let currentPasswordInput = null;
   let currentEmailInput = null;
@@ -51,7 +56,6 @@ export function createTelegramUserConnector({
   let eventHandler = null;
   let eventBuilder = null;
   let editEventBuilder = null;
-  let stopped = false;
   const autoFollowCounts = new Map();
   const autoFollowSeen = new Set();
   let telegramActionQueue = Promise.resolve();
@@ -63,7 +67,7 @@ export function createTelegramUserConnector({
       if (waitMs) await sleep(waitMs);
       try {
         const result = await action();
-        nextTelegramActionAt = Date.now() + 2500;
+        nextTelegramActionAt = Date.now() + Math.max(0, Number(actionIntervalMs) || 0);
         return result;
       } catch (error) {
         const message = String(error?.message || error || "");
@@ -102,6 +106,7 @@ export function createTelegramUserConnector({
   }
 
   async function loadLibrary() {
+    if (typeof libraryLoader === "function") return libraryLoader();
     const [clientModule, sessionModule, eventModule, tlModule] = await Promise.all([
       import("teleproto"),
       import("teleproto/sessions"),
@@ -118,7 +123,7 @@ export function createTelegramUserConnector({
   }
 
   function buildClient(credentials, savedSession = "") {
-    return loadLibrary().then(({ TelegramClient, StringSession, NewMessage, Api }) => {
+    return loadLibrary().then(({ TelegramClient, StringSession, NewMessage, EditedMessage, Api }) => {
       const session = new StringSession(savedSession);
       const telegramClient = new TelegramClient(
         session,
@@ -133,7 +138,7 @@ export function createTelegramUserConnector({
           sequentialUpdates: true
         }
       );
-      return { telegramClient, NewMessage, Api };
+      return { telegramClient, NewMessage, EditedMessage, Api };
     });
   }
 
@@ -188,8 +193,10 @@ export function createTelegramUserConnector({
     for (const button of buttons.slice(0, 2)) {
       if ((autoFollowCounts.get(username) || 0) >= 6) break;
       try {
-        await runTelegramAction(async () => {
-          if (button.data && /Callback/i.test(String(button.className || ""))) {
+        const buttonType = String(button.className || button.constructor?.name || "");
+        if (!button.data && !/^KeyboardButton$/.test(buttonType)) continue;
+        const actionResult = await runTelegramAction(async () => {
+          if (button.data) {
             const peer = await client.getInputEntity("@" + username);
             return client.invoke(new Api.messages.GetBotCallbackAnswer({
               peer,
@@ -199,6 +206,16 @@ export function createTelegramUserConnector({
           }
           return client.sendMessage("@" + username, { message: String(button.text).trim() });
         });
+        const actionAt = new Date().toISOString();
+        await onMessage({
+          direction: "outgoing",
+          supplierUsername: username,
+          messageId: Number(actionResult?.id) || null,
+          text: String(button.text).trim(),
+          replyMarkup: null,
+          createdAt: actionAt
+        });
+        lastMessageAt = actionAt;
         autoFollowCounts.set(username, (autoFollowCounts.get(username) || 0) + 1);
       } catch (error) {
         lastError = error?.message || "Не удалось открыть раздел каталога поставщика.";
@@ -214,7 +231,7 @@ export function createTelegramUserConnector({
     }
   }
 
-  async function attachEvents(NewMessage, Api) {
+  async function attachEvents(NewMessage, EditedMessage, Api) {
     await detachEvents();
     eventBuilder = new NewMessage({ incoming: true });
     editEventBuilder = new EditedMessage({ incoming: true });
@@ -256,6 +273,7 @@ export function createTelegramUserConnector({
     const me = await telegramClient.getMe();
     if (!me || me.bot) throw new Error("Telegram вернул бота вместо обычного пользовательского аккаунта.");
     client = telegramClient;
+    telegramApi = libraries.Api;
     account = {
       apiId: Number(credentials.apiId),
       apiHash: String(credentials.apiHash),
@@ -269,7 +287,7 @@ export function createTelegramUserConnector({
     lastError = "";
     autoFollowCounts.clear();
     autoFollowSeen.clear();
-    await attachEvents(libraries.NewMessage, libraries.Api);
+    await attachEvents(libraries.NewMessage, libraries.EditedMessage, libraries.Api);
     await persistSession();
     await onStatus(state());
     return state();
@@ -308,10 +326,13 @@ export function createTelegramUserConnector({
       }
     );
 
-    currentCodeInput = deferred();
-    currentPasswordInput = deferred();
-    currentEmailInput = deferred();
-    currentEmailCodeInput = deferred();
+    currentCodeInput = null;
+    currentPasswordInput = null;
+    currentEmailInput = null;
+    currentEmailCodeInput = null;
+    stepSignal = deferred();
+    const firstLoginStep = stepSignal.promise;
+    pendingLoginClient = telegramClient;
     loginTask = telegramClient.start({
       phoneNumber: async () => phone,
       phoneCode: async () => {
@@ -346,11 +367,13 @@ export function createTelegramUserConnector({
     }).then(async () => {
       await activateClient(telegramClient, libraries, { apiId, apiHash, phone });
       loginTask = null;
+      pendingLoginClient = null;
       currentCodeInput = currentPasswordInput = currentEmailInput = currentEmailCodeInput = null;
     }).catch(async (error) => {
       lastError = error?.message || "Не удалось авторизовать Telegram-аккаунт.";
       loginStep = "error";
       loginTask = null;
+      pendingLoginClient = null;
       currentCodeInput = currentPasswordInput = currentEmailInput = currentEmailCodeInput = null;
       try { await telegramClient.disconnect(); } catch {}
       await onStatus(state());
@@ -361,12 +384,15 @@ export function createTelegramUserConnector({
       loginTimer = setTimeout(() => reject(new Error("Telegram не запросил подтверждение авторизации за отведённое время.")), loginTimeoutMs);
     });
     try {
-      await Promise.race([stepSignal.promise, timeout, loginTask]);
+      await Promise.race([firstLoginStep, timeout, loginTask]);
     } catch (error) {
       lastError = error?.message || "Не удалось начать авторизацию Telegram.";
       loginStep = "error";
       try { await telegramClient.disconnect(); } catch {}
       loginTask = null;
+      pendingLoginClient = null;
+      currentCodeInput = currentPasswordInput = currentEmailInput = currentEmailCodeInput = null;
+      stepSignal = deferred();
       await onStatus(state());
       throw error;
     } finally {
@@ -420,20 +446,28 @@ export function createTelegramUserConnector({
 
   async function restore() {
     if (!accountStore || typeof accountStore.load !== "function") return state();
-    let raw = null;
+    let restoreClient = null;
     try {
-      raw = await accountStore.load();
+      const raw = await accountStore.load();
       if (!raw) return state();
       const saved = typeof raw === "string" ? JSON.parse(raw) : raw;
       if (!saved?.apiId || !saved?.apiHash || !saved?.session) return state();
       const built = await buildClient(saved, saved.session);
-      await built.telegramClient.connect();
-      if (!(await built.telegramClient.checkAuthorization())) {
+      restoreClient = built.telegramClient;
+      await restoreClient.connect();
+      if (!(await restoreClient.checkAuthorization())) {
         throw new Error("Сохранённая Telegram-сессия больше не авторизована. Подключи аккаунт заново.");
       }
-      await activateClient(built.telegramClient, built, saved);
+      await activateClient(restoreClient, built, saved);
+      restoreClient = null;
       return state();
     } catch (error) {
+      if (restoreClient) {
+        try { await restoreClient.disconnect(); } catch {}
+      }
+      client = null;
+      account = null;
+      telegramApi = null;
       lastError = error?.message || "Не удалось восстановить Telegram-сессию.";
       await onStatus(state());
       return state();
@@ -471,16 +505,68 @@ export function createTelegramUserConnector({
     return { supplierUsername: username, command, requestedAt: new Date().toISOString() };
   }
 
+  async function clickButton(usernameValue, messageIdValue, rowIndexValue, buttonIndexValue) {
+    if (!client || !account || !telegramApi) throw new Error("Сначала подключи обычный Telegram-аккаунт.");
+    const username = normalizeUsername(usernameValue);
+    const messageId = Number(messageIdValue);
+    const rowIndex = Number(rowIndexValue);
+    const buttonIndex = Number(buttonIndexValue);
+    if (!Number.isSafeInteger(messageId) || messageId < 1) throw new Error("Некорректный ID Telegram-сообщения.");
+    if (!Number.isSafeInteger(rowIndex) || rowIndex < 0 || rowIndex > 100) throw new Error("Некорректный ряд кнопки.");
+    if (!Number.isSafeInteger(buttonIndex) || buttonIndex < 0 || buttonIndex > 50) throw new Error("Некорректный номер кнопки.");
+
+    const peer = await client.getInputEntity("@" + username);
+    const result = await client.getMessages(peer, { ids: messageId });
+    const sourceMessage = Array.isArray(result) ? result[0] : result;
+    if (!sourceMessage || Number(sourceMessage.id) !== messageId) {
+      throw new Error("Исходное сообщение с этой кнопкой больше недоступно в Telegram.");
+    }
+    const button = sourceMessage.replyMarkup?.rows?.[rowIndex]?.buttons?.[buttonIndex];
+    if (!button) throw new Error("Кнопка больше не существует в этом сообщении.");
+
+    const label = String(button.text || "").trim();
+    if (!label) throw new Error("У кнопки нет текстовой подписи.");
+    let actionResult;
+    if (button.data) {
+      actionResult = await runTelegramAction(() => client.invoke(new telegramApi.messages.GetBotCallbackAnswer({
+        peer,
+        msgId: messageId,
+        data: button.data
+      })));
+    } else {
+      const buttonType = String(button.className || button.constructor?.name || "");
+      if (!/^KeyboardButton$/.test(buttonType)) {
+        throw new Error("Это внешняя ссылка или специальная Telegram-кнопка. Открой её непосредственно в Telegram.");
+      }
+      actionResult = await runTelegramAction(() => client.sendMessage("@" + username, { message: label }));
+    }
+
+    const createdAt = new Date().toISOString();
+    await onMessage({
+      direction: "outgoing",
+      supplierUsername: username,
+      messageId: Number(actionResult?.id) || null,
+      text: label,
+      replyMarkup: null,
+      createdAt
+    });
+    lastMessageAt = createdAt;
+    await persistSession();
+    return { supplierUsername: username, messageId, text: label, createdAt, callback: Boolean(button.data) };
+  }
+
   async function disconnect({ clearStore = false } = {}) {
-    stopped = true;
     const inputs = [currentCodeInput, currentPasswordInput, currentEmailInput, currentEmailCodeInput];
     for (const input of inputs) {
       try { input?.reject(new Error("Авторизация Telegram отменена.")); } catch {}
     }
     await detachEvents();
     const oldClient = client;
+    const oldLoginClient = pendingLoginClient;
     client = null;
+    pendingLoginClient = null;
     account = null;
+    telegramApi = null;
     loginTask = null;
     currentCodeInput = currentPasswordInput = currentEmailInput = currentEmailCodeInput = null;
     loginStep = "";
@@ -490,21 +576,31 @@ export function createTelegramUserConnector({
     if (oldClient) {
       try { await oldClient.disconnect(); } catch {}
     }
+    if (oldLoginClient && oldLoginClient !== oldClient) {
+      try { await oldLoginClient.disconnect(); } catch {}
+    }
+    stepSignal = deferred();
     if (clearStore && accountStore && typeof accountStore.clear === "function") await accountStore.clear();
     await onStatus(state());
-    stopped = false;
     return state();
   }
 
   async function shutdown() {
-    stopped = true;
     await detachEvents();
-    if (client) {
+    const oldClient = client;
+    const oldLoginClient = pendingLoginClient;
+    if (oldClient) {
       try { await persistSession(); } catch {}
-      try { await client.disconnect(); } catch {}
+      try { await oldClient.disconnect(); } catch {}
+    }
+    if (oldLoginClient && oldLoginClient !== oldClient) {
+      try { await oldLoginClient.disconnect(); } catch {}
     }
     client = null;
     account = null;
+    telegramApi = null;
+    pendingLoginClient = null;
+    loginTask = null;
   }
 
   return {
@@ -516,6 +612,7 @@ export function createTelegramUserConnector({
     restore,
     sendMessage,
     scanSupplier,
+    clickButton,
     disconnect,
     shutdown,
     getStatus: state

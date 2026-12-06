@@ -33,7 +33,8 @@ export async function startServer({
   port = Number(process.env.PORT || 3001),
   databaseFile = process.env.DB_PATH || path.join(__dirname, "data", "supplier-hub.sqlite"),
   serveStatic = process.env.NODE_ENV === "production",
-  telegramAccountStore = null
+  telegramAccountStore = null,
+  telegramLibraryLoader = null
 } = {}) {
   fs.mkdirSync(path.dirname(databaseFile), { recursive: true });
 
@@ -55,6 +56,20 @@ export async function startServer({
       id INTEGER PRIMARY KEY CHECK (id = 1),
       last_update_id INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS supplier_price_changes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      supplier_username TEXT NOT NULL,
+      supplier_name TEXT NOT NULL,
+      offer_id TEXT NOT NULL,
+      offer_title TEXT NOT NULL,
+      old_price REAL NOT NULL,
+      new_price REAL NOT NULL,
+      delta REAL NOT NULL,
+      change_percent REAL NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_supplier_price_changes_time
+      ON supplier_price_changes(created_at DESC, supplier_username);
     INSERT OR IGNORE INTO telegram_state (id, last_update_id) VALUES (1, 0);
     CREATE TABLE IF NOT EXISTS app_state (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -117,6 +132,24 @@ export async function startServer({
   const listTelegramMessages = sqlite.prepare("SELECT id, direction, supplier_username AS supplierUsername, message_id AS messageId, text, reply_markup_json AS replyMarkupJson, created_at AS createdAt FROM telegram_messages WHERE (? = '' OR supplier_username = ?) ORDER BY id DESC LIMIT ?");
   const readTelegramOffset = sqlite.prepare("SELECT last_update_id FROM telegram_state WHERE id = 1");
   const writeTelegramOffset = sqlite.prepare("UPDATE telegram_state SET last_update_id = ? WHERE id = 1");
+  const insertSupplierPriceChange = sqlite.prepare(`
+    INSERT INTO supplier_price_changes (
+      supplier_username, supplier_name, offer_id, offer_title,
+      old_price, new_price, delta, change_percent, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const listSupplierPriceChanges = sqlite.prepare(`
+    SELECT id, supplier_username AS supplierUsername, supplier_name AS supplierName,
+      offer_id AS offerId, offer_title AS offerTitle, old_price AS oldPrice,
+      new_price AS newPrice, delta, change_percent AS changePercent, created_at AS createdAt
+    FROM supplier_price_changes
+    WHERE (? = '' OR supplier_username = ?)
+    ORDER BY id DESC LIMIT ?
+  `);
+  const pruneSupplierPriceChanges = sqlite.prepare(`
+    DELETE FROM supplier_price_changes
+    WHERE id NOT IN (SELECT id FROM supplier_price_changes ORDER BY id DESC LIMIT 5000)
+  `);
   const readCurrentDatabase = () => {
     const row = readState.get();
     if (!row) throw new Error("Локальная база каталога недоступна.");
@@ -124,8 +157,15 @@ export async function startServer({
     return database;
   };
 
+  const nextDatabaseTimestamp = (previousValue = "") => {
+    const previous = Date.parse(previousValue);
+    const nextTime = Number.isFinite(previous) ? Math.max(Date.now(), previous + 1) : Date.now();
+    return new Date(nextTime).toISOString();
+  };
+
   const persistCurrentDatabase = (database) => {
-    const timestamp = new Date().toISOString();
+    const current = readState.get();
+    const timestamp = nextDatabaseTimestamp(current?.updated_at);
     writeState.run(JSON.stringify(database), timestamp);
     return timestamp;
   };
@@ -172,14 +212,41 @@ export async function startServer({
       const normalizedTitle = parsed.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
       const existing = database.offers.find((offer) =>
         offer.supplierId === supplier.id &&
+        (offer.telegramManaged === true || Boolean(offer.telegramUpdatedAt) || String(offer.id).startsWith("tg-")) &&
         offer.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim() === normalizedTitle
       );
 
       if (existing) {
-        existing.price = parsed.price;
-        if (parsed.stock !== null) existing.stock = parsed.stock;
+        const previousPrice = Number(existing.price);
+        const currentPrice = Number(parsed.price);
+        if (!existing.manualPriceOverride) {
+          if (Number.isFinite(previousPrice) && Number.isFinite(currentPrice) && previousPrice !== currentPrice) {
+            const delta = Number((currentPrice - previousPrice).toFixed(4));
+            const changePercent = previousPrice === 0
+              ? 0
+              : Number(((delta / previousPrice) * 100).toFixed(2));
+            insertSupplierPriceChange.run(
+              username,
+              supplier.name,
+              existing.id,
+              existing.title,
+              previousPrice,
+              currentPrice,
+              delta,
+              changePercent,
+              timestamp
+            );
+            pruneSupplierPriceChanges.run();
+          }
+          existing.price = parsed.price;
+        }
+        if (!existing.manualStockOverride && parsed.stock !== null) {
+          existing.stock = parsed.stock;
+          existing.stockStatus = "verified";
+        } else if (!existing.manualStockOverride && parsed.stock === null) {
+          existing.stockStatus = "price_only";
+        }
         existing.telegramUpdatedAt = timestamp;
-        existing.stockStatus = parsed.stock === null ? "price_only" : "verified";
         existing.description = "Последний ответ Telegram: " + parsed.rawLine;
       } else {
         database.offers.push({
@@ -198,6 +265,9 @@ export async function startServer({
           maxOrder: 100,
           description: "Последний ответ Telegram: " + parsed.rawLine,
           apiAvailable: false,
+          telegramManaged: true,
+          manualPriceOverride: false,
+          manualStockOverride: false,
           telegramUpdatedAt: timestamp,
           stockStatus: parsed.stock === null ? "unknown" : "verified"
         });
@@ -211,7 +281,8 @@ export async function startServer({
 
   const telegram = createTelegramUserConnector({
     accountStore: telegramAccountStore,
-    onMessage: persistIncomingMessage
+    onMessage: persistIncomingMessage,
+    libraryLoader: telegramLibraryLoader
   });
 
   let monitorBusy = false;
@@ -332,6 +403,16 @@ export async function startServer({
     res.json({ messages: rows });
   });
 
+  api.get("/api/telegram/price-changes", (req, res) => {
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 30;
+    const username = String(req.query.username || "").trim().replace(/^@/, "").toLowerCase();
+    if (username && !/^[a-z0-9_]{5,32}$/.test(username)) {
+      return res.status(400).json({ error: "Некорректный Telegram username." });
+    }
+    res.json({ changes: listSupplierPriceChanges.all(username, username, limit) });
+  });
+
   api.get("/api/telegram/monitor/status", (_req, res) => {
     try {
       const database = readCurrentDatabase();
@@ -423,6 +504,20 @@ export async function startServer({
     }
   });
 
+  api.post("/api/telegram/button", async (req, res) => {
+    try {
+      const result = await telegram.clickButton(
+        req.body?.username,
+        req.body?.messageId,
+        req.body?.rowIndex,
+        req.body?.buttonIndex
+      );
+      res.json({ ok: true, message: result });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось нажать кнопку Telegram." });
+    }
+  });
+
   api.post("/api/telegram/monitor/run", async (req, res) => {
     try {
       const result = await runSupplierMonitor({
@@ -492,7 +587,25 @@ export async function startServer({
     const validationError = validateDatabase(value);
     if (validationError) return res.status(400).json({ error: validationError });
 
-    const timestamp = new Date().toISOString();
+    const baseUpdatedAt = req.body?.baseUpdatedAt;
+    if (baseUpdatedAt !== undefined && (typeof baseUpdatedAt !== "string" || baseUpdatedAt.length > 64)) {
+      return res.status(400).json({ error: "Некорректная версия базы данных." });
+    }
+
+    const current = readState.get();
+    if (baseUpdatedAt && current && baseUpdatedAt !== current.updated_at) {
+      try {
+        return res.status(409).json({
+          error: "База изменилась после последней синхронизации. Объединяем локальные и новые данные.",
+          database: JSON.parse(current.payload),
+          updatedAt: current.updated_at
+        });
+      } catch {
+        return res.status(503).json({ error: "Текущая база повреждена. Сначала восстанови резервную копию." });
+      }
+    }
+
+    const timestamp = nextDatabaseTimestamp(current?.updated_at);
     try {
       writeState.run(JSON.stringify(value), timestamp);
       res.json({ ok: true, updatedAt: timestamp });
@@ -560,6 +673,12 @@ export async function startServer({
           if (error) reject(error);
           else resolve();
         });
+        // Closing the server stops new requests; terminate remaining keep-alive
+        // connections (for example the renderer's polling fetches) so shutdown
+        // cannot hang while waiting for the Electron window to exit.
+        if (typeof httpServer.closeAllConnections === "function") {
+          httpServer.closeAllConnections();
+        }
       });
     }
   };
