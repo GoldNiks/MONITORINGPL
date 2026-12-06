@@ -37,6 +37,19 @@ jobs:
       - name: Verify packaged renderer and production HTTP routes
         run: npm run test:desktop
 
+      - name: Launch packaged Electron and verify React mount
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "release/win-unpacked/AI Shop Hub.exe").Path
+          $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", "--headless") -PassThru
+          if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw "Packaged Electron smoke test timed out."
+          }
+          if ($process.ExitCode -ne 0) {
+            throw "Packaged Electron exited with code $($process.ExitCode)."
+          }
+
       - name: Pack portable Windows application
         shell: pwsh
         run: |
