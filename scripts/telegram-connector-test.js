@@ -68,7 +68,6 @@ class MockTelegramClient {
   }
   removeEventHandler() {}
   async disconnect() { disconnected = true; }
-  async sendMessage() { throw new Error("The lifecycle test must not send live Telegram messages."); }
 }
 
 const connector = createTelegramUserConnector({
