@@ -50,6 +50,7 @@ export function createTelegramUserConnector({
   let lastMessageAt = null;
   let eventHandler = null;
   let eventBuilder = null;
+  let editEventBuilder = null;
   let stopped = false;
   const autoFollowCounts = new Map();
   const autoFollowSeen = new Set();
@@ -111,6 +112,7 @@ export function createTelegramUserConnector({
       TelegramClient: clientModule.TelegramClient,
       StringSession: sessionModule.StringSession,
       NewMessage: eventModule.NewMessage,
+      MessageEdited: eventModule.MessageEdited,
       Api: tlModule.Api
     };
   }
@@ -151,14 +153,21 @@ export function createTelegramUserConnector({
     if (client && eventHandler && eventBuilder) {
       try { client.removeEventHandler(eventHandler, eventBuilder); } catch {}
     }
+    if (client && eventHandler && editEventBuilder) {
+      try { client.removeEventHandler(eventHandler, editEventBuilder); } catch {}
+    }
     eventHandler = null;
     eventBuilder = null;
+    editEventBuilder = null;
   }
 
   async function autoFollowMenu(username, message, Api) {
     if (!client || !message?.replyMarkup?.rows?.length) return;
     const messageId = Number(message.id) || 0;
-    const dedupeKey = username + ":" + messageId;
+    const editVersion = String(message.editDate || "") + ":" +
+      String(message.text || "").slice(0, 128) + ":" +
+      JSON.stringify(markupForUi(message.replyMarkup));
+    const dedupeKey = username + ":" + messageId + ":" + editVersion;
     if (!messageId || autoFollowSeen.has(dedupeKey)) return;
     autoFollowSeen.add(dedupeKey);
 
@@ -208,6 +217,7 @@ export function createTelegramUserConnector({
   async function attachEvents(NewMessage, Api) {
     await detachEvents();
     eventBuilder = new NewMessage({ incoming: true });
+    editEventBuilder = new MessageEdited({ incoming: true });
     eventHandler = async (event) => {
       try {
         const message = event?.message;
@@ -239,6 +249,7 @@ export function createTelegramUserConnector({
       }
     };
     client.addEventHandler(eventHandler, eventBuilder);
+    client.addEventHandler(eventHandler, editEventBuilder);
   }
 
   async function activateClient(telegramClient, libraries, credentials) {
