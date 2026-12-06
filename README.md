@@ -54,3 +54,6 @@ Windows workflow создаёт и сохраняет `package-lock.json`, ус�
 Если приложение не открывается или вместо каталога появляется экран ошибки, журнал запуска находится в `%APPDATA%\ai-shop-hub\logs\ai-shop-hub.log`. Точный путь также показывается в диагностическом окне. Не удаляй папку `data`: в ней находится основная база SQLite. CI uses maintained Node 24-compatible checkout/setup-node actions; the upload step remains on the compatible artifact action used by the current GitHub runner. Импорт также проверяет, что баланс площадки неотрицательный; неизвестные HTTP-методы не принимаются SPA-маршрутом. Если SQLite повреждена, исправный JSON-резерв можно импортировать через «Инструменты»: проверенная копия принудительно записывается обратно в основную базу.
 
 Архивы старых сборок не считаются проверенными. Используй только ZIP из последнего успешного запуска **Build Windows desktop app**, в котором прошли аудит npm, тест SQLite, production HTTP smoke test и запуск упакованного Electron в обычном оконном режиме с проверкой видимости окна и отрисованного интерфейса.
+
+
+Отдельный production-smoke проверяет, что неизвестные API-пути и запросы POST/PUT/DELETE не получают HTML SPA-страницы.
