@@ -34,15 +34,18 @@ jobs:
       - name: Build Windows desktop application
         run: npm run dist:win
 
+      - name: Verify packaged renderer and production HTTP routes
+        run: npm run test:desktop
+
       - name: Pack portable Windows application
         shell: pwsh
         run: |
-          Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/AI-Shop-Hub-1.2.0-Windows-Portable.zip" -CompressionLevel Optimal
+          Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/AI-Shop-Hub-1.2.1-Windows-Portable.zip" -CompressionLevel Optimal
 
       - name: Upload portable Windows application
         uses: actions/upload-artifact@v4
         with:
           name: AI-Shop-Hub-Windows-Portable
-          path: release/AI-Shop-Hub-1.2.0-Windows-Portable.zip
+          path: release/AI-Shop-Hub-1.2.1-Windows-Portable.zip
           if-no-files-found: error
           retention-days: 30
