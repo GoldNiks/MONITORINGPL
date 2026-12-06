@@ -148,7 +148,14 @@ export async function startServer({
     });
 
     if (message.direction !== "incoming") return;
-    const parsedProducts = parseSupplierCatalog(message.text || "");
+    const keyboardRows = message.replyMarkup?.inline_keyboard || message.replyMarkup?.keyboard || [];
+    const keyboardLines = Array.isArray(keyboardRows)
+      ? keyboardRows.flatMap((row) => Array.isArray(row) ? row : [])
+        .map((button) => typeof button === "string" ? button : String(button?.text || ""))
+        .filter(Boolean)
+      : [];
+    const catalogText = [String(message.text || ""), ...keyboardLines].filter(Boolean).join("\\n");
+    const parsedProducts = parseSupplierCatalog(catalogText);
     const database = readCurrentDatabase();
     const supplier = database.suppliers.find((item) => normalizeSupplierName(item.username) === username);
     if (!supplier) return;
