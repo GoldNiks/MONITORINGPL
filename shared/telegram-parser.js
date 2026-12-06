@@ -104,8 +104,16 @@ export function parseSupplierCatalog(text) {
       const price = parseNumeric(priceText);
       if (price === null) continue;
       const priceIndex = priceMatch ? rawLine.search(PRICE_WITH_CURRENCY) : rawLine.search(PRICE_LABEL);
+      const matchedPrice = priceMatch?.[0] || labelledPrice?.[0] || "";
       const prefix = priceIndex >= 0 ? rawLine.slice(0, priceIndex) : "";
-      const candidateTitle = cleanTitle(prefix);
+      const suffix = priceIndex >= 0 ? rawLine.slice(priceIndex + matchedPrice.length) : "";
+      const prefixTitle = cleanTitle(prefix);
+      const suffixTitle = cleanTitle(suffix.replace(/^[\\s|;,:–—-]+/, ""));
+      const candidateTitle = !isMetaOrUnsafeTitle(prefixTitle)
+        ? prefixTitle
+        : !isMetaOrUnsafeTitle(suffixTitle)
+          ? suffixTitle
+          : "";
       const title = !isMetaOrUnsafeTitle(candidateTitle)
         ? candidateTitle
         : pendingTitle;
