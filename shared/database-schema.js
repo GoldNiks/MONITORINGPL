@@ -18,6 +18,26 @@ const isFiniteNumber = (value, { min = -Infinity, integer = false } = {}) => {
  * Validate the persisted application document before it can replace the live database.
  * Returns null for a valid document, otherwise a human-readable validation error.
  */
+export function normalizeLegacyDatabase(value) {
+  if (!isRecord(value) || !Array.isArray(value.offers)) return value;
+  return {
+    ...value,
+    offers: value.offers.map((offer) => {
+      if (!isRecord(offer)) return offer;
+      const minCandidate = Number(offer.minOrder ?? 1);
+      const minOrder = Number.isSafeInteger(minCandidate) && minCandidate >= 1 ? minCandidate : 1;
+      const maxCandidate = Number(offer.maxOrder ?? 100);
+      let maxOrder = Number.isSafeInteger(maxCandidate) && maxCandidate >= 1 ? maxCandidate : Math.max(100, minOrder);
+      if (maxOrder < minOrder) maxOrder = minOrder;
+      return { ...offer, minOrder, maxOrder };
+    })
+  };
+}
+
+/**
+ * Validate the persisted application document before it can replace the live database.
+ * Returns null for a valid document, otherwise a human-readable validation error.
+ */
 export function validateDatabase(value) {
   if (!isRecord(value)) return "Файл базы данных должен содержать объект.";
   if (!Array.isArray(value.suppliers) || !Array.isArray(value.offers) || !Array.isArray(value.purchases)) {
@@ -58,8 +78,8 @@ export function validateDatabase(value) {
     offerIds.add(offer.id);
 
     if (!isFiniteNumber(offer.price, { min: 0 }) ||
-        !isFiniteNumber(offer.stock, { min: 0, integer: true })) {
-      return "Цена должна быть неотрицательной, а остаток — целым неотрицательным числом.";
+        !isFiniteNumber(offer.stock, { min: 0 })) {
+      return "Цена и остаток должны быть конечными неотрицательными числами.";
     }
     const minOrder = offer.minOrder === undefined ? 1 : offer.minOrder;
     const maxOrder = offer.maxOrder === undefined ? 100 : offer.maxOrder;

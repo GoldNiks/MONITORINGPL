@@ -4,6 +4,7 @@ import { strict as assert } from "node:assert";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-hub-test-"));
 const databaseFile = path.join(tempDir, "test.sqlite");
@@ -69,10 +70,29 @@ const saveDatabase = (port, database) =>
   });
 
 try {
+  const legacyDocument = {
+    suppliers: [{ id: "legacy-shop", name: "Legacy supplier", username: "legacy_supplier", balance: 0 }],
+    offers: [{
+      id: "legacy-offer", supplierId: "legacy-shop", title: "Legacy item",
+      category: "Test", price: 1.5, stock: 2.5, minOrder: 5, maxOrder: 2
+    }],
+    purchases: []
+  };
+  const migrated = normalizeLegacyDatabase(legacyDocument);
+  assert.equal(migrated.offers[0].stock, 2.5, "Legacy fractional stock must not be discarded");
+  assert.equal(migrated.offers[0].minOrder, 5);
+  assert.equal(migrated.offers[0].maxOrder, 5, "Invalid legacy max order must be raised to the minimum");
+  assert.equal(validateDatabase(migrated), null, "Normalized legacy data must remain valid");
+
   child = startServer();
   let port = await waitForServer(child);
   const first = await getDatabase(port);
   assert.equal(first.database.suppliers[0].username, "sandromania_bot");
+
+  const rebindAttempt = await fetch(`http://127.0.0.1:${port}/api/health`, {
+    headers: { Host: "attacker.example" }
+  });
+  assert.equal(rebindAttempt.status, 403, "Untrusted Host headers must be rejected");
 
   const missingRoute = await fetch(`http://127.0.0.1:${port}/api/not-a-route`);
   assert.equal(missingRoute.status, 404, "Unknown API routes must return 404");

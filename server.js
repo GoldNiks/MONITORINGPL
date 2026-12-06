@@ -52,7 +52,16 @@ export async function startServer({
   }
 
   const api = express();
+  let boundPort = port;
   api.disable("x-powered-by");
+  api.use((req, res, next) => {
+    const expectedHost = (host + ":" + boundPort).toLowerCase();
+    const requestHost = String(req.headers.host || "").toLowerCase();
+    if (requestHost !== expectedHost) {
+      return res.status(403).json({ error: "Invalid Host header" });
+    }
+    next();
+  });
   api.use(express.json({ limit: "8mb", strict: true }));
   api.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -139,6 +148,7 @@ export async function startServer({
   });
   const address = httpServer.address();
   const actualPort = typeof address === "object" && address ? address.port : port;
+  boundPort = actualPort;
 
   console.log(`AI Shop Hub API listening on http://${host}:${actualPort}`);
   console.log(`SQLite database: ${databaseFile}`);

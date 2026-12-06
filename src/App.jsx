@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { validateDatabase } from "../shared/database-schema.js";
+import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Download,
   ExternalLink, FileJson, Filter, KeyRound, Layers3, MoreHorizontal,
@@ -33,9 +33,10 @@ function readLocalBackup() {
     const backup = value?.format === "AI_SHOP_HUB_LOCAL_BACKUP_V2"
       ? { database: value.database, pending: value.pending === true, revision: value.revision }
       : { database: value, pending: false };
-    const validationError = validateDatabase(backup.database);
+    const database = normalizeLegacyDatabase(backup.database);
+    const validationError = validateDatabase(database);
     if (validationError) throw new Error(validationError);
-    return { ...backup, available: true };
+    return { ...backup, database, available: true };
   } catch (error) {
     console.error("Could not read local catalog backup", error);
     return { database: SAMPLE, pending: false, available: false };
@@ -92,12 +93,13 @@ export default function App() {
         return response.json();
       })
       .then((payload) => {
-        const validationError = validateDatabase(payload.database);
+        const database = normalizeLegacyDatabase(payload.database);
+        const validationError = validateDatabase(database);
         if (validationError) throw new Error("Сохранённая база повреждена: " + validationError);
         if (active) {
           // A pending local snapshot means the previous save did not receive confirmation.
           // Restore it instead of silently overwriting it with an older SQLite snapshot.
-          setDb(localBackup.pending ? localBackup.database : payload.database);
+          setDb(localBackup.pending ? localBackup.database : database);
           setDatabaseMode(localBackup.pending ? "Восстановление локальной копии" : "SQLite");
           setCanWriteDatabase(true);
         }
@@ -372,7 +374,7 @@ export default function App() {
     try {
       if (file.size > 32 * 1024 * 1024) throw new Error("Файл резервной копии больше 32 МБ.");
       const raw = JSON.parse(await file.text());
-      const next = raw?.database || raw;
+      const next = normalizeLegacyDatabase(raw?.database || raw);
       const validationError = validateDatabase(next);
       if (validationError) throw new Error(validationError);
       setDb({ sampleData: false, suppliers: next.suppliers, offers: next.offers, purchases: next.purchases });
