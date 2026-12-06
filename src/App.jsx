@@ -142,7 +142,7 @@ export default function App() {
   const [editId, setEditId] = useState(null);
   const [toast, setToast] = useState("");
   const [supplierForm, setSupplierForm] = useState({ name: "", username: "", balance: "0", apiEnabled: false });
-  const [offerForm, setOfferForm] = useState({ supplierId: "", title: "", category: "ChatGPT & Codex", subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false });
+  const [offerForm, setOfferForm] = useState({ supplierId: "", title: "", category: "ChatGPT & Codex", subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false, manualPriceOverride: false, manualStockOverride: false });
   const [quantity, setQuantity] = useState("1");
   const [memo, setMemo] = useState("");
   const [collapsed, setCollapsed] = useState({});
@@ -414,10 +414,13 @@ export default function App() {
       supplierId: offer.supplierId, title: offer.title, category: offer.category, subtitle: offer.subtitle || "",
       price: String(offer.price), stock: String(offer.stock), minOrder: String(offer.minOrder || 1),
       maxOrder: String(offer.maxOrder || 100), kind: offer.kind || "Standard", description: offer.description || "",
-      apiAvailable: Boolean(offer.apiAvailable)
+      apiAvailable: Boolean(offer.apiAvailable),
+      manualPriceOverride: Boolean(offer.manualPriceOverride),
+      manualStockOverride: Boolean(offer.manualStockOverride)
     } : {
       supplierId: activeSupplier !== "all" ? activeSupplier : db.suppliers[0].id, title: "", category: "ChatGPT & Codex",
-      subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false
+      subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false,
+      manualPriceOverride: false, manualStockOverride: false
     });
     setModal("offer");
   };
@@ -612,6 +615,10 @@ export default function App() {
         <div className="two-fields"><Field label="Мин. заказ"><input type="number" min="1" value={offerForm.minOrder} onChange={(e) => setOfferForm({ ...offerForm, minOrder: e.target.value })} /></Field><Field label="Макс. заказ"><input type="number" min="1" value={offerForm.maxOrder} onChange={(e) => setOfferForm({ ...offerForm, maxOrder: e.target.value })} /></Field></div>
         <Field label="Описание"><textarea rows="3" maxLength={10000} value={offerForm.description} onChange={(e) => setOfferForm({ ...offerForm, description: e.target.value })} /></Field>
         <label className="check-card"><input type="checkbox" checked={offerForm.apiAvailable} onChange={(e) => setOfferForm({ ...offerForm, apiAvailable: e.target.checked })} /><span><b>У товара заявлена покупка через API</b><small>Фильтр по пометке, не реальная интеграция.</small></span></label>
+        {editId && db.offers.some((offer) => offer.id === editId && offer.telegramUpdatedAt) && <>
+          <label className="check-card"><input type="checkbox" checked={offerForm.manualPriceOverride} onChange={(e) => setOfferForm({ ...offerForm, manualPriceOverride: e.target.checked })} /><span><b>Закрепить ручную цену</b><small>Отключить автоматическое обновление цены от Telegram-поставщика.</small></span></label>
+          <label className="check-card"><input type="checkbox" checked={offerForm.manualStockOverride} onChange={(e) => setOfferForm({ ...offerForm, manualStockOverride: e.target.checked })} /><span><b>Закрепить ручной остаток</b><small>Отключить автоматическое обновление остатка от Telegram-поставщика.</small></span></label>
+        </>}
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><Check size={13} /> Сохранить товар</button></div>
       </form>
     </Modal>}
