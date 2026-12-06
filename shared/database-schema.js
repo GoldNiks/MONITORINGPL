@@ -107,7 +107,7 @@ export function validateDatabase(value) {
     }
   }
 
-  if (Buffer.byteLength(JSON.stringify(value), "utf8") > 8 * 1024 * 1024) {
+  if (new TextEncoder().encode(JSON.stringify(value)).length > 8 * 1024 * 1024) {
     return "Размер базы превышает 8 МБ.";
   }
   return null;
