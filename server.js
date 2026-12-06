@@ -33,7 +33,8 @@ export async function startServer({
   port = Number(process.env.PORT || 3001),
   databaseFile = process.env.DB_PATH || path.join(__dirname, "data", "supplier-hub.sqlite"),
   serveStatic = process.env.NODE_ENV === "production",
-  telegramAccountStore = null
+  telegramAccountStore = null,
+  telegramLibraryLoader = null
 } = {}) {
   fs.mkdirSync(path.dirname(databaseFile), { recursive: true });
 
@@ -280,7 +281,8 @@ export async function startServer({
 
   const telegram = createTelegramUserConnector({
     accountStore: telegramAccountStore,
-    onMessage: persistIncomingMessage
+    onMessage: persistIncomingMessage,
+    libraryLoader: telegramLibraryLoader
   });
 
   let monitorBusy = false;
