@@ -210,28 +210,34 @@ export async function startServer({
       if (existing) {
         const previousPrice = Number(existing.price);
         const currentPrice = Number(parsed.price);
-        if (Number.isFinite(previousPrice) && Number.isFinite(currentPrice) && previousPrice !== currentPrice) {
-          const delta = Number((currentPrice - previousPrice).toFixed(4));
-          const changePercent = previousPrice === 0
-            ? 0
-            : Number(((delta / previousPrice) * 100).toFixed(2));
-          insertSupplierPriceChange.run(
-            username,
-            supplier.name,
-            existing.id,
-            existing.title,
-            previousPrice,
-            currentPrice,
-            delta,
-            changePercent,
-            timestamp
-          );
-          pruneSupplierPriceChanges.run();
+        if (!existing.manualPriceOverride) {
+          if (Number.isFinite(previousPrice) && Number.isFinite(currentPrice) && previousPrice !== currentPrice) {
+            const delta = Number((currentPrice - previousPrice).toFixed(4));
+            const changePercent = previousPrice === 0
+              ? 0
+              : Number(((delta / previousPrice) * 100).toFixed(2));
+            insertSupplierPriceChange.run(
+              username,
+              supplier.name,
+              existing.id,
+              existing.title,
+              previousPrice,
+              currentPrice,
+              delta,
+              changePercent,
+              timestamp
+            );
+            pruneSupplierPriceChanges.run();
+          }
+          existing.price = parsed.price;
         }
-        existing.price = parsed.price;
-        if (parsed.stock !== null) existing.stock = parsed.stock;
+        if (!existing.manualStockOverride && parsed.stock !== null) {
+          existing.stock = parsed.stock;
+          existing.stockStatus = "verified";
+        } else if (!existing.manualStockOverride && parsed.stock === null) {
+          existing.stockStatus = "price_only";
+        }
         existing.telegramUpdatedAt = timestamp;
-        existing.stockStatus = parsed.stock === null ? "price_only" : "verified";
         existing.description = "Последний ответ Telegram: " + parsed.rawLine;
       } else {
         database.offers.push({
@@ -250,6 +256,8 @@ export async function startServer({
           maxOrder: 100,
           description: "Последний ответ Telegram: " + parsed.rawLine,
           apiAvailable: false,
+          manualPriceOverride: false,
+          manualStockOverride: false,
           telegramUpdatedAt: timestamp,
           stockStatus: parsed.stock === null ? "unknown" : "verified"
         });
