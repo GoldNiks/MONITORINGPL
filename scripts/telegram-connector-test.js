@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { TelegramClient } from "teleproto";
 import { StringSession } from "teleproto/sessions";
-import { NewMessage, MessageEdited } from "teleproto/events";
+import { NewMessage, EditedMessage } from "teleproto/events";
 import { Api } from "teleproto/tl";
 import { createTelegramUserConnector } from "../shared/telegram-user.js";
 
 assert.equal(typeof TelegramClient, "function", "The MTProto client must be importable");
 assert.equal(typeof StringSession, "function", "StringSession must be importable");
 assert.equal(typeof NewMessage, "function", "The incoming message event builder must be importable");
-assert.equal(typeof MessageEdited, "function", "The edited message event builder must be importable");
+assert.equal(typeof EditedMessage, "function", "The edited message event builder must be importable");
 assert.equal(typeof Api?.messages?.GetBotCallbackAnswer, "function", "MTProto callback queries must be available");
 
 const client = new TelegramClient(new StringSession(""), 123456, "0123456789abcdef0123456789abcdef", {
