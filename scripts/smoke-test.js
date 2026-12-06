@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
+import Database from "better-sqlite3";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-hub-test-"));
@@ -184,7 +185,26 @@ try {
   const afterSecondRejectedWrite = await getDatabase(port);
   assert.deepEqual(afterSecondRejectedWrite.database, changed, "Rejected order data must not replace good data");
 
-  console.log("PASS: SQLite persistence, dynamic test port, and invalid-data rejection.");
+  await stopServer(child);
+  child = null;
+
+  // Simulate damaged SQLite JSON and verify that a valid backup can repair the main database.
+  const damagedDb = new Database(databaseFile);
+  damagedDb.prepare("UPDATE app_state SET payload = ? WHERE id = 1").run("{broken-json");
+  damagedDb.close();
+
+  child = startServer();
+  port = await waitForServer(child);
+  const unhealthy = await fetch(`http://127.0.0.1:${port}/api/health`);
+  assert.equal(unhealthy.status, 503, "Health must detect damaged SQLite JSON");
+  const repair = await saveDatabase(port, changed);
+  assert.equal(repair.status, 200, "A valid backup must be able to repair damaged SQLite JSON");
+  const healthy = await fetch(`http://127.0.0.1:${port}/api/health`);
+  assert.equal(healthy.status, 200, "Health must recover after valid backup import");
+  const repaired = await getDatabase(port);
+  assert.deepEqual(repaired.database, changed, "Repaired SQLite state must equal the imported backup");
+
+  console.log("PASS: SQLite persistence, validation, legacy migration, Host guard, and damaged-database recovery.");
 } finally {
   await stopServer(child);
   fs.rmSync(tempDir, { recursive: true, force: true });

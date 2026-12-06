@@ -377,9 +377,11 @@ export default function App() {
       const next = normalizeLegacyDatabase(raw?.database || raw);
       const validationError = validateDatabase(next);
       if (validationError) throw new Error(validationError);
+      setCanWriteDatabase(true);
+      setDatabaseMode("Восстановление из резервной копии");
       setDb({ sampleData: false, suppliers: next.suppliers, offers: next.offers, purchases: next.purchases });
       setActiveId(next.offers[0]?.id || null); setActiveSupplier("all"); setActiveCategory("Все");
-      toastMsg("Резервная копия проверена. Сохраняем её в SQLite...");
+      toastMsg("Резервная копия проверена. Восстанавливаем основную базу SQLite...");
     } catch (error) { toastMsg(error.message || "Не удалось импортировать файл."); }
     finally { e.target.value = ""; }
   };
