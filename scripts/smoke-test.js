@@ -7,14 +7,14 @@ import path from "node:path";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-hub-test-"));
 const databaseFile = path.join(tempDir, "test.sqlite");
-const port = 39173;
 let child = null;
 let output = "";
 
 function startServer() {
+  output = "";
   const process = spawn(globalThis.process.execPath, ["server.js"], {
     cwd: globalThis.process.cwd(),
-    env: { ...globalThis.process.env, DB_PATH: databaseFile, PORT: String(port), NODE_ENV: "test" },
+    env: { ...globalThis.process.env, DB_PATH: databaseFile, PORT: "0", NODE_ENV: "test" },
     stdio: ["ignore", "pipe", "pipe"]
   });
   process.stdout.on("data", (chunk) => { output += chunk.toString(); });
@@ -25,55 +25,111 @@ function startServer() {
 async function stopServer(process) {
   if (!process || process.exitCode !== null) return;
   await new Promise((resolve) => {
-    process.once("exit", resolve);
-    process.kill("SIGTERM");
+    const finish = () => resolve();
+    process.once("exit", finish);
+    try {
+      process.kill("SIGTERM");
+    } catch {
+      process.off("exit", finish);
+      resolve();
+    }
   });
 }
 
-async function waitForServer() {
+async function waitForServer(process) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/api/health`);
-      if (response.ok) return;
-    } catch {}
+    if (process.exitCode !== null) {
+      throw new Error("Server exited before becoming ready. Logs:\n" + output);
+    }
+
+    const match = output.match(/listening on http:\/\/127\.0\.0\.1:(\d+)/);
+    if (match) {
+      const port = Number(match[1]);
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/api/health`);
+        if (response.ok) return port;
+      } catch {}
+    }
     await delay(200);
   }
   throw new Error("Server did not start. Logs:\n" + output);
 }
 
-const getDatabase = () =>
-  fetch(`http://127.0.0.1:${port}/api/database`).then((response) => response.json());
+const getDatabase = (port) =>
+  fetch(`http://127.0.0.1:${port}/api/database`).then(async (response) => {
+    assert.equal(response.status, 200, "Database read must succeed");
+    return response.json();
+  });
+
+const saveDatabase = (port, database) =>
+  fetch(`http://127.0.0.1:${port}/api/database`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ database })
+  });
 
 try {
   child = startServer();
-  await waitForServer();
-  const first = await getDatabase();
+  let port = await waitForServer(child);
+  const first = await getDatabase(port);
   assert.equal(first.database.suppliers[0].username, "sandromania_bot");
+
+  // Invalid records must be rejected without changing the last good database.
+  const invalid = {
+    ...first.database,
+    offers: [{
+      id: "invalid-offer",
+      supplierId: "sandromania",
+      title: "Invalid order range",
+      category: "Test",
+      price: 10,
+      stock: 5,
+      minOrder: 6,
+      maxOrder: 2
+    }]
+  };
+  const rejected = await saveDatabase(port, invalid);
+  assert.equal(rejected.status, 400, "Invalid min/max order values must be rejected");
+  const afterRejectedWrite = await getDatabase(port);
+  assert.deepEqual(afterRejectedWrite.database, first.database, "Rejected writes must not alter stored data");
 
   const changed = {
     ...first.database,
     suppliers: [...first.database.suppliers, {
       id: "test-shop", name: "Test supplier", username: "test_supplier_bot",
       balance: 10, apiEnabled: false
+    }],
+    offers: [{
+      id: "test-offer", supplierId: "test-shop", title: "Test product",
+      category: "Test", price: 12.5, stock: 7, minOrder: 2, maxOrder: 5
     }]
   };
-  const saved = await fetch(`http://127.0.0.1:${port}/api/database`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ database: changed })
-  });
-  assert.equal(saved.status, 200);
+  const saved = await saveDatabase(port, changed);
+  assert.equal(saved.status, 200, "Valid data must be saved");
 
   await stopServer(child);
   child = null;
 
-  // Reopen the same SQLite file in a fresh server process.
+  // Restart on a newly assigned port and reopen the same SQLite file.
   child = startServer();
-  await waitForServer();
-  const afterRestart = await getDatabase();
-  assert.equal(afterRestart.database.suppliers.length, 2);
-  assert.equal(afterRestart.database.suppliers[1].name, "Test supplier");
-  console.log("PASS: SQLite data survives server restart.");
+  port = await waitForServer(child);
+  const afterRestart = await getDatabase(port);
+  assert.deepEqual(afterRestart.database, changed, "All records must survive server restart");
+
+  const invalidQuantity = {
+    ...changed,
+    purchases: [{
+      id: "bad-order", offerId: "test-offer", title: "Test product",
+      quantity: 1.5, unitPrice: 12.5, total: 18.75,
+      status: "Local", createdAt: new Date().toISOString()
+    }]
+  };
+  const rejectedQuantity = await saveDatabase(port, invalidQuantity);
+  assert.equal(rejectedQuantity.status, 400, "Fractional order quantities must be rejected");
+  const afterSecondRejectedWrite = await getDatabase(port);
+  assert.deepEqual(afterSecondRejectedWrite.database, changed, "Rejected order data must not replace good data");
+
+  console.log("PASS: SQLite persistence, dynamic test port, and invalid-data rejection.");
 } finally {
   await stopServer(child);
   fs.rmSync(tempDir, { recursive: true, force: true });
