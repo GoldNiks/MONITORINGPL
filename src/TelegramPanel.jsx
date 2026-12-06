@@ -26,6 +26,7 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
     connected: false, connecting: false, loginStep: "", accountName: null, accountUsername: null, lastError: ""
   });
   const [monitorRows, setMonitorRows] = useState([]);
+  const [priceChanges, setPriceChanges] = useState([]);
   const [messages, setMessages] = useState([]);
   const [selectedUsername, setSelectedUsername] = useState("");
   const [apiId, setApiId] = useState("");
@@ -44,15 +45,17 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [statusPayload, monitorPayload, messagePayload] = await Promise.all([
+      const [statusPayload, monitorPayload, messagePayload, pricePayload] = await Promise.all([
         api("/api/telegram/status"),
         api("/api/telegram/monitor/status"),
-        api("/api/telegram/messages?" + new URLSearchParams({ username: selectedUsername, limit: "50" }).toString())
+        api("/api/telegram/messages?" + new URLSearchParams({ username: selectedUsername, limit: "50" }).toString()),
+        api("/api/telegram/price-changes?" + new URLSearchParams({ username: selectedUsername, limit: "30" }).toString())
       ]);
       setStatus(statusPayload.status);
       const rows = Array.isArray(monitorPayload.suppliers) ? monitorPayload.suppliers : [];
       setMonitorRows(rows);
       setMessages(Array.isArray(messagePayload.messages) ? messagePayload.messages : []);
+      setPriceChanges(Array.isArray(pricePayload.changes) ? pricePayload.changes : []);
       setSettings((current) => {
         const next = { ...current };
         for (const supplier of rows) {
@@ -337,6 +340,22 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
           {monitorRows.map((supplier) => <option value={supplier.username} key={supplier.id}>{supplier.name} · @{supplier.username}</option>)}
         </select>
         <span>{selectedSupplier?.lastMonitorStatus || ""}</span>
+      </div>
+      <div className="telegram-price-history">
+        <div className="telegram-price-history-head"><b>История изменения цен</b><span>{priceChanges.length} изменений</span></div>
+        {!priceChanges.length ? <div className="telegram-empty compact">Пока нет зафиксированных изменений цен</div> : priceChanges.slice(0, 10).map((change) => {
+          const increased = Number(change.delta) > 0;
+          return <div className="telegram-price-change" key={change.id}>
+            <div className="telegram-price-change-info">
+              <b>{change.offerTitle}</b>
+              <small>{formatDate(change.createdAt)}</small>
+            </div>
+            <div className="telegram-price-change-values">
+              <span>{Number(change.oldPrice).toLocaleString("ru-RU")} ₽ → {Number(change.newPrice).toLocaleString("ru-RU")} ₽</span>
+              <strong className={increased ? "increase" : "decrease"}>{increased ? "+" : ""}{Number(change.changePercent).toLocaleString("ru-RU", { maximumFractionDigits: 2 })}%</strong>
+            </div>
+          </div>;
+        })}
       </div>
       <div className="telegram-messages">
         {!messages.length ? <div className="telegram-empty">Здесь появятся ответы Telegram-поставщика. Распознанные цены и остатки попадут в общий каталог.</div> : messages.slice(-24).map((message) => {
