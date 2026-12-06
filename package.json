@@ -39,6 +39,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "shared/**/*",
       "server.js",
       "package.json"
     ],
