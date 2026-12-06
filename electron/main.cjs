@@ -38,7 +38,7 @@ async function waitForRenderer(window) {
     if (window.isDestroyed()) throw new Error("Окно приложения было закрыто во время запуска.");
     try {
       lastState = await window.webContents.executeJavaScript(
-        '(() => { const root = document.getElementById("root"); return { readyState: document.readyState, rootFound: !!root, mounted: !!root && root.children.length > 0, title: document.title }; })()',
+        '(() => { const root = document.getElementById("root"); const app = root?.querySelector(".app"); return { readyState: document.readyState, rootFound: !!root, mounted: !!app && !!app.querySelector(".top-header") && !!app.querySelector(".workspace") && !!app.querySelector(".statusbar"), errorBoundaryVisible: !!root?.querySelector("main"), title: document.title }; })()',
         true
       );
       if (lastState && lastState.mounted) return lastState;
