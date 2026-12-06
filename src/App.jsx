@@ -28,17 +28,17 @@ const SAMPLE = {
 function readLocalBackup() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { database: SAMPLE, pending: false };
+    if (!raw) return { database: SAMPLE, pending: false, available: false };
     const value = JSON.parse(raw);
     const backup = value?.format === "AI_SHOP_HUB_LOCAL_BACKUP_V2"
       ? { database: value.database, pending: value.pending === true, revision: value.revision }
       : { database: value, pending: false };
     const validationError = validateDatabase(backup.database);
     if (validationError) throw new Error(validationError);
-    return backup;
+    return { ...backup, available: true };
   } catch (error) {
     console.error("Could not read local catalog backup", error);
-    return { database: SAMPLE, pending: false };
+    return { database: SAMPLE, pending: false, available: false };
   }
 }
 
@@ -62,6 +62,7 @@ export default function App() {
   const [db, setDb] = useState(() => localBackup.database);
   const [saved, setSaved] = useState(false);
   const [databaseReady, setDatabaseReady] = useState(false);
+  const [canWriteDatabase, setCanWriteDatabase] = useState(false);
   const [databaseMode, setDatabaseMode] = useState("Подключаем базу данных");
   const [activeSupplier, setActiveSupplier] = useState("all");
   const [activeCategory, setActiveCategory] = useState("Все");
@@ -97,11 +98,16 @@ export default function App() {
           // Restore it instead of silently overwriting it with an older SQLite snapshot.
           setDb(localBackup.pending ? localBackup.database : payload.database);
           setDatabaseMode(localBackup.pending ? "Восстановление локальной копии" : "SQLite");
+          setCanWriteDatabase(true);
         }
       })
       .catch((error) => {
         console.warn("SQLite backend unavailable; browser storage fallback:", error);
-        if (active) setDatabaseMode("Резерв браузера");
+        if (active) {
+          setDatabaseMode("Резерв браузера");
+          setCanWriteDatabase(Boolean(localBackup.available));
+          if (localBackup.available) setDb(localBackup.database);
+        }
       })
       .finally(() => {
         if (active) setDatabaseReady(true);
@@ -129,6 +135,11 @@ export default function App() {
     }
 
     let active = true;
+    if (!canWriteDatabase) {
+      setDatabaseMode("Локальная копия · ожидает подключения SQLite");
+      return () => { active = false; };
+    }
+
     const timer = window.setTimeout(() => {
       // Serialize writes so an older snapshot cannot finish after and overwrite a newer one.
       const task = saveQueueRef.current.catch(() => {}).then(async () => {
@@ -176,7 +187,7 @@ export default function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [db, databaseReady]);
+  }, [db, databaseReady, canWriteDatabase]);
 
   useEffect(() => {
     const keyHandler = (e) => {
@@ -250,6 +261,7 @@ export default function App() {
     const name = supplierForm.name.trim();
     const username = supplierForm.username.trim().replace(/^@/, "");
     if (!name || !username) return toastMsg("Заполни название и Telegram username.");
+    if (name.length > 200) return toastMsg("Название площадки не должно превышать 200 символов.");
     if (!/^[a-zA-Z0-9_]{5,32}$/.test(username)) return toastMsg("Telegram username должен содержать 5–32 символа: латиница, цифры и _.");
     const balance = Number(supplierForm.balance);
     if (!Number.isFinite(balance) || balance < 0) return toastMsg("Баланс должен быть неотрицательным числом.");
@@ -298,6 +310,7 @@ export default function App() {
     const minOrder = Number(offerForm.minOrder);
     const maxOrder = Number(offerForm.maxOrder);
     if (!offerForm.title.trim()) return toastMsg("Укажи название товара.");
+    if (offerForm.title.trim().length > 300 || offerForm.subtitle.trim().length > 300 || offerForm.kind.trim().length > 300 || offerForm.description.trim().length > 10000) return toastMsg("Проверь длину названия, подписи, типа выдачи и описания.");
     if (!Number.isFinite(price) || price < 0 || !Number.isSafeInteger(stock) || stock < 0) return toastMsg("Цена должна быть неотрицательной, а остаток — целым числом.");
     if (!Number.isSafeInteger(minOrder) || minOrder < 1 || !Number.isSafeInteger(maxOrder) || maxOrder < minOrder) return toastMsg("Проверь минимальный и максимальный размер заказа.");
     if (!suppliersById.has(offerForm.supplierId)) return toastMsg("Выбери поставщика.");
@@ -327,6 +340,7 @@ export default function App() {
     if (!Number.isSafeInteger(qty) || qty < minOrder || qty > maxOrder || qty > stock) {
       return toastMsg("Количество должно быть целым числом от " + minOrder + " до " + Math.min(maxOrder, stock) + ".");
     }
+    if (memo.length > 5000) return toastMsg("Комментарий не должен превышать 5000 символов.");
     const unitPrice = Number(chosen.price);
     const total = qty * unitPrice;
     if (!Number.isFinite(total)) return toastMsg("Не удалось рассчитать сумму заявки.");
@@ -371,7 +385,7 @@ export default function App() {
         <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
         <button onClick={() => setModal("receipts")}><FileJson size={13} /> Чеки <small>{db.purchases.length}</small></button>
         <button onClick={() => setModal("keys")}><KeyRound size={13} /> Ключи</button>
-        <button onClick={() => fetch("/api/health").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then(() => toastMsg("Локальная база SQLite доступна. Опрос поставщиков ещё требует API-подключений.")).catch(() => toastMsg("Локальный сервер базы недоступен."))}><RefreshCw size={13} /> Проверить БД</button>
+        <button onClick={() => fetch("/api/health").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then(() => { setCanWriteDatabase(true); setDatabaseMode("SQLite"); toastMsg("SQLite доступна. Локальная копия будет синхронизирована."); }).catch(() => toastMsg("Локальный сервер базы недоступен."))}><RefreshCw size={13} /> Проверить БД</button>
       </div>
     </header>
 
@@ -455,7 +469,7 @@ export default function App() {
 
     {modal === "supplier" && <Modal title={editId ? "Редактировать площадку" : "Добавить площадку"} note="Изменения автоматически сохраняются в локальной базе SQLite." onClose={() => setModal("")}>
       <form className="form" onSubmit={saveSupplier}>
-        <Field label="Название магазина"><input autoFocus value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Например, Grade Market" /></Field>
+        <Field label="Название магазина"><input autoFocus maxLength={200} value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Например, Grade Market" /></Field>
         <Field label="Telegram username"><div className="prefix-input"><span>@</span><input value={supplierForm.username} onChange={(e) => setSupplierForm({ ...supplierForm, username: e.target.value.replace(/^@/, "") })} placeholder="supplier_bot" /></div></Field>
         <Field label="Баланс в магазине, ₽"><input type="number" min="0" step="0.01" value={supplierForm.balance} onChange={(e) => setSupplierForm({ ...supplierForm, balance: e.target.value })} /></Field>
         <label className="check-card"><input type="checkbox" checked={supplierForm.apiEnabled} onChange={(e) => setSupplierForm({ ...supplierForm, apiEnabled: e.target.checked })} /><span><b>У поставщика есть Partner API</b><small>Это пометка, а не действующее подключение.</small></span></label>
@@ -468,12 +482,12 @@ export default function App() {
     {modal === "offer" && <Modal title={editId ? "Изменить товар" : "Добавить товар"} note="Заполни карточку предложения поставщика." onClose={() => setModal("")}>
       <form className="form" onSubmit={saveOffer}>
         <Field label="Поставщик"><select value={offerForm.supplierId} onChange={(e) => setOfferForm({ ...offerForm, supplierId: e.target.value })}>{db.suppliers.map((s) => <option value={s.id} key={s.id}>{s.name}</option>)}</select></Field>
-        <Field label="Название товара"><input autoFocus value={offerForm.title} onChange={(e) => setOfferForm({ ...offerForm, title: e.target.value })} placeholder="ChatGPT Plus 1m CDK" /></Field>
-        <div className="two-fields"><Field label="Категория"><select value={offerForm.category} onChange={(e) => setOfferForm({ ...offerForm, category: e.target.value })}><option>Claude</option><option>Gemini & Antigravity</option><option>ChatGPT & Codex</option><option>Perplexity</option><option>Apple</option><option>Adobe</option><option>AI API</option><option>Прочее</option></select></Field><Field label="Тип выдачи"><input value={offerForm.kind} onChange={(e) => setOfferForm({ ...offerForm, kind: e.target.value })} placeholder="CDK / Card" /></Field></div>
-        <Field label="Подпись"><input value={offerForm.subtitle} onChange={(e) => setOfferForm({ ...offerForm, subtitle: e.target.value })} placeholder="Pro · 1m · CDK" /></Field>
+        <Field label="Название товара"><input autoFocus maxLength={300} value={offerForm.title} onChange={(e) => setOfferForm({ ...offerForm, title: e.target.value })} placeholder="ChatGPT Plus 1m CDK" /></Field>
+        <div className="two-fields"><Field label="Категория"><select value={offerForm.category} onChange={(e) => setOfferForm({ ...offerForm, category: e.target.value })}><option>Claude</option><option>Gemini & Antigravity</option><option>ChatGPT & Codex</option><option>Perplexity</option><option>Apple</option><option>Adobe</option><option>AI API</option><option>Прочее</option></select></Field><Field label="Тип выдачи"><input maxLength={300} value={offerForm.kind} onChange={(e) => setOfferForm({ ...offerForm, kind: e.target.value })} placeholder="CDK / Card" /></Field></div>
+        <Field label="Подпись"><input maxLength={300} value={offerForm.subtitle} onChange={(e) => setOfferForm({ ...offerForm, subtitle: e.target.value })} placeholder="Pro · 1m · CDK" /></Field>
         <div className="two-fields"><Field label="Цена, ₽"><input type="number" min="0" step="0.01" value={offerForm.price} onChange={(e) => setOfferForm({ ...offerForm, price: e.target.value })} /></Field><Field label="Остаток"><input type="number" min="0" step="1" value={offerForm.stock} onChange={(e) => setOfferForm({ ...offerForm, stock: e.target.value })} /></Field></div>
         <div className="two-fields"><Field label="Мин. заказ"><input type="number" min="1" value={offerForm.minOrder} onChange={(e) => setOfferForm({ ...offerForm, minOrder: e.target.value })} /></Field><Field label="Макс. заказ"><input type="number" min="1" value={offerForm.maxOrder} onChange={(e) => setOfferForm({ ...offerForm, maxOrder: e.target.value })} /></Field></div>
-        <Field label="Описание"><textarea rows="3" value={offerForm.description} onChange={(e) => setOfferForm({ ...offerForm, description: e.target.value })} /></Field>
+        <Field label="Описание"><textarea rows="3" maxLength={10000} value={offerForm.description} onChange={(e) => setOfferForm({ ...offerForm, description: e.target.value })} /></Field>
         <label className="check-card"><input type="checkbox" checked={offerForm.apiAvailable} onChange={(e) => setOfferForm({ ...offerForm, apiAvailable: e.target.checked })} /><span><b>У товара заявлена покупка через API</b><small>Фильтр по пометке, не реальная интеграция.</small></span></label>
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><Check size={13} /> Сохранить товар</button></div>
       </form>
@@ -483,7 +497,7 @@ export default function App() {
       <form className="form" onSubmit={makePurchase}>
         <div className="purchase-product"><strong>{chosen.title}</strong><small>{chosenSupplier.name} · {money(chosen.price)} за штуку</small></div>
         <Field label="Количество"><input autoFocus type="number" min={chosen.minOrder || 1} max={Math.min(Number(chosen.maxOrder || 100), Number(chosen.stock))} step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
-        <Field label="Комментарий"><textarea rows="2" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
+        <Field label="Комментарий"><textarea rows="2" maxLength={5000} value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
         <div className="purchase-total"><span>Итого</span><strong>{money((Number(quantity) || 0) * Number(chosen.price))}</strong></div>
         <div className="form-note"><AlertCircle size={13} /> Заявка попадёт в историю «Чеки». Для реальной покупки нужна интеграция API этого магазина.</div>
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><ShoppingCart size={13} /> Создать заявку</button></div>
