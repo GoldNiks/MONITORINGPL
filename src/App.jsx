@@ -5,7 +5,7 @@ import {
   CreditCard, ExternalLink, FileDown, FileUp, Filter, LayoutDashboard,
   LifeBuoy, Link2, Menu, MoreHorizontal, Package, Plus, Search, Settings2,
   ShieldCheck, ShoppingBag, ShoppingCart, SlidersHorizontal, Sparkles,
-  Store, Telegram, TrendingDown, TrendingUp, Wallet, X, Zap
+  Store, TrendingDown, TrendingUp, Wallet, X, Zap
 } from "lucide-react";
 import {
   Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis
