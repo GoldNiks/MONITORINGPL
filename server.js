@@ -211,6 +211,7 @@ export async function startServer({
       const normalizedTitle = parsed.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
       const existing = database.offers.find((offer) =>
         offer.supplierId === supplier.id &&
+        (offer.telegramManaged === true || Boolean(offer.telegramUpdatedAt) || String(offer.id).startsWith("tg-")) &&
         offer.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim() === normalizedTitle
       );
 
@@ -263,6 +264,7 @@ export async function startServer({
           maxOrder: 100,
           description: "Последний ответ Telegram: " + parsed.rawLine,
           apiAvailable: false,
+          telegramManaged: true,
           manualPriceOverride: false,
           manualStockOverride: false,
           telegramUpdatedAt: timestamp,
