@@ -313,6 +313,33 @@ if (!gotSingleInstanceLock) {
           if (!mainWindow.isVisible() || !visibleState.ready || visibleState.width <= 0 || visibleState.height <= 0) {
             throw new Error("Окно Electron не стало видимым или приложение не заняло клиентскую область: " + JSON.stringify(visibleState));
           }
+          const renderedImage = await mainWindow.webContents.capturePage();
+          const imageSize = renderedImage.getSize();
+          const imageBitmap = renderedImage.toBitmap();
+          const totalPixels = imageSize.width * imageSize.height;
+          if (!totalPixels || imageBitmap.length < totalPixels * 4) {
+            throw new Error("Не удалось получить изображение окна Electron для проверки.");
+          }
+          let visiblePixels = 0;
+          for (let offset = 0; offset < totalPixels * 4; offset += 4) {
+            const red = imageBitmap[offset];
+            const green = imageBitmap[offset + 1];
+            const blue = imageBitmap[offset + 2];
+            if (Math.abs(red - 9) + Math.abs(green - 9) + Math.abs(blue - 11) > 18) visiblePixels += 1;
+          }
+          const visiblePixelRatio = visiblePixels / totalPixels;
+          if (visiblePixelRatio < 0.005) {
+            throw new Error("Снимок окна почти полностью чёрный: " + JSON.stringify({ imageSize, visiblePixelRatio }));
+          }
+          if (logFile) {
+            try { fs.writeFileSync(path.join(path.dirname(logFile), "window-smoke.png"), renderedImage.toPNG()); }
+            catch (error) { log("Could not save window smoke screenshot:", error); }
+          }
+          log("PACKAGED ELECTRON SCREENSHOT CONTENT TEST PASSED", {
+            width: imageSize.width,
+            height: imageSize.height,
+            visiblePixelRatio: Number(visiblePixelRatio.toFixed(4))
+          });
           log("PACKAGED ELECTRON VISIBLE WINDOW SMOKE TEST PASSED", visibleState);
           const uiState = await runUiFunctionalSmoke(mainWindow);
           log("PACKAGED ELECTRON UI CRUD SMOKE TEST PASSED", uiState);

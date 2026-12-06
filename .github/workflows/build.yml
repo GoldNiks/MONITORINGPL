@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: desktop-build-${{ github.ref }}
@@ -26,30 +26,6 @@ jobs:
         uses: actions/setup-node@v6.1.0
         with:
           node-version: 24
-
-      - name: Resolve and generate the npm dependency lockfile
-        run: npm install --package-lock-only --ignore-scripts --audit=false
-
-      - name: Commit the resolved lockfile on main
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json
-          git diff --cached --quiet
-          $diffExitCode = $LASTEXITCODE
-          if ($diffExitCode -eq 1) {
-            git commit -m "chore: pin npm dependency tree"
-            if ($LASTEXITCODE -ne 0) { throw "Could not commit the npm lockfile." }
-            $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:GH_TOKEN"))
-            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD:main
-            if ($LASTEXITCODE -ne 0) { throw "Could not push the npm lockfile to main." }
-          } elseif ($diffExitCode -ne 0) {
-            throw "Could not inspect changes to package-lock.json."
-          }
 
       - name: Install dependencies without implicit native rebuild
         # better-sqlite3 v13 ships N-API binaries; npm may still synthesize node-gyp rebuild from binding.gyp.
@@ -117,15 +93,10 @@ jobs:
             throw "Packaged Electron exited with code $($process.ExitCode)."
           }
 
-      - name: Pack portable Windows application
-        shell: pwsh
-        run: |
-          Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/AI-Shop-Hub-1.2.4-Windows-Portable.zip" -CompressionLevel Optimal
-
-      - name: Upload portable Windows application
+      - name: Upload portable Windows application (single-extract ZIP)
         uses: actions/upload-artifact@v4
         with:
           name: AI-Shop-Hub-Windows-Portable
-          path: release/AI-Shop-Hub-1.2.4-Windows-Portable.zip
+          path: release/win-unpacked/
           if-no-files-found: error
           retention-days: 30

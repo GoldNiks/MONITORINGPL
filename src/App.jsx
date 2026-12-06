@@ -391,7 +391,7 @@ export default function App() {
       <div className="brand"><div className="brand-icon"><Layers3 size={18} /></div><div><strong>AI Shop Hub</strong><small>SUPPLIER CATALOG</small></div></div>
       <div className="global-search"><Search size={15} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по каталогу (RU/EN, cloud, 7d, Ultra)..." /><kbd>Ctrl+K</kbd></div>
       <div className="top-actions">
-        <span className="currency-pill">₽ <small>$</small></span>
+        <span className="currency-pill">₽</span>
         <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
         <button onClick={() => setModal("receipts")}><FileJson size={13} /> Заявки <small>{db.purchases.length}</small></button>
         <button onClick={() => setModal("keys")}><KeyRound size={13} /> Ключи</button>
@@ -462,7 +462,7 @@ export default function App() {
           <div className="detail-supplier"><span className="seller-avatar">{chosenSupplier.name.slice(0, 1).toUpperCase()}</span><strong>{chosenSupplier.name}</strong><small>#{String(chosenSupplier.id).slice(-4)}</small>{chosenSupplier.apiEnabled && <Zap size={12} className="bolt" />}<button onClick={() => setActiveId(null)}><X size={15} /></button></div>
           <h2>{chosen.title}</h2>
           <div className="tags"><span>{chosen.kind || "standard"}</span><span>{chosen.category}</span></div>
-          <div className="detail-stats"><div><small>Цена</small><strong>{money(chosen.price)}</strong><em>≈ {"$" + (Number(chosen.price) / 83).toFixed(2)}</em></div><div><small>Остаток</small><strong>{chosen.stock} шт.</strong><em>Мин: {chosen.minOrder || 1} · Макс: {chosen.maxOrder || "—"}</em></div></div>
+          <div className="detail-stats"><div><small>Цена</small><strong>{money(chosen.price)}</strong></div><div><small>Остаток</small><strong>{chosen.stock} шт.</strong><em>Мин: {chosen.minOrder || 1} · Макс: {chosen.maxOrder || "—"}</em></div></div>
           <div className="balance-line"><span>Баланс в магазине</span><strong>{money(chosenSupplier.balance || 0)}</strong></div>
           <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Покупка по API: {chosen.apiAvailable && chosenSupplier.apiEnabled ? "Заявлена" : "Не подтверждена"}</li></ul></div></div>
           <div className="detail-bottom">
