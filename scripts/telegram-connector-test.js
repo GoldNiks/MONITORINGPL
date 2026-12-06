@@ -22,6 +22,7 @@ const registeredEvents = [];
 const incomingMessages = [];
 let savedSession = null;
 let disconnected = false;
+let mockClient = null;
 
 class MockSession {
   constructor(value = "") { this.value = value; }
@@ -38,6 +39,7 @@ class MockEditedMessage {
 
 class MockTelegramClient {
   constructor(session, apiId, apiHash) {
+    mockClient = this;
     this.session = session;
     this.apiId = apiId;
     this.apiHash = apiHash;
@@ -87,18 +89,43 @@ assert.deepEqual(
 );
 assert.equal(savedSession?.session, "mock-session-string", "Restored sessions must remain persisted.");
 
-const incomingHandler = registeredEvents.includes("new-message")
-  ? connectorHandlersForTest(registeredEvents, null)
-  : null;
-void incomingHandler;
+const incomingRegistration = mockClient.handlers.find((entry) => entry.builder.kind === "new-message");
+assert.ok(incomingRegistration, "A new-message handler must be registered.");
+await incomingRegistration.handler({
+  isPrivate: true,
+  message: {
+    id: 44,
+    date: new Date("2026-12-06T12:00:00.000Z"),
+    text: "GPT Plus — 290 ₽",
+    replyMarkup: null,
+    getSender: async () => ({ bot: true, username: "sandromania_bot" })
+  }
+});
+assert.equal(incomingMessages.length, 1, "Incoming supplier messages must reach the persistence callback.");
+assert.equal(incomingMessages[0].supplierUsername, "sandromania_bot");
+assert.equal(incomingMessages[0].messageId, 44);
+assert.equal(incomingMessages[0].text, "GPT Plus — 290 ₽");
+
+const editedRegistration = mockClient.handlers.find((entry) => entry.builder.kind === "edited-message");
+assert.ok(editedRegistration, "An edited-message handler must be registered.");
+await editedRegistration.handler({
+  isPrivate: true,
+  message: {
+    id: 44,
+    date: new Date("2026-12-06T12:00:00.000Z"),
+    editDate: new Date("2026-12-06T12:01:00.000Z"),
+    text: "GPT Plus — 250 ₽",
+    replyMarkup: null,
+    getSender: async () => ({ bot: true, username: "sandromania_bot" })
+  }
+});
+assert.equal(incomingMessages.length, 2, "Edited supplier messages must be forwarded to the persistence callback.");
+assert.equal(incomingMessages[1].text, "GPT Plus — 250 ₽");
 
 await connector.shutdown();
 assert.equal(connector.getStatus().connected, false, "Shutdown must clear the in-memory connection state.");
 assert.equal(disconnected, true, "Shutdown must disconnect the MTProto transport.");
 
-function connectorHandlersForTest() {
-  return null;
-}
 
 let cleared = false;
 const disconnectedConnector = createTelegramUserConnector({
