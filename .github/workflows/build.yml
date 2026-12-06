@@ -94,7 +94,7 @@ jobs:
           }
 
       - name: Upload portable Windows application (single-extract ZIP)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: AI-Shop-Hub-Windows-Portable
           path: release/win-unpacked/

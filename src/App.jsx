@@ -320,7 +320,7 @@ export default function App() {
     if (!offerForm.title.trim()) return toastMsg("Укажи название товара.");
     if (String(offerForm.price).trim() === "" || String(offerForm.stock).trim() === "") return toastMsg("Укажи цену и остаток товара.");
     if (offerForm.title.trim().length > 300 || offerForm.subtitle.trim().length > 300 || offerForm.kind.trim().length > 300 || offerForm.description.trim().length > 10000) return toastMsg("Проверь длину названия, подписи, типа выдачи и описания.");
-    if (!Number.isFinite(price) || price < 0 || !Number.isSafeInteger(stock) || stock < 0) return toastMsg("Цена должна быть неотрицательной, а остаток — целым числом.");
+    if (!Number.isFinite(price) || price < 0 || !Number.isFinite(stock) || stock < 0) return toastMsg("Цена должна быть неотрицательной, а остаток — конечным неотрицательным числом.");
     if (!Number.isSafeInteger(minOrder) || minOrder < 1 || !Number.isSafeInteger(maxOrder) || maxOrder < minOrder) return toastMsg("Проверь минимальный и максимальный размер заказа.");
     if (!suppliersById.has(offerForm.supplierId)) return toastMsg("Выбери поставщика.");
     const id = editId || "item-" + crypto.randomUUID();
@@ -443,7 +443,7 @@ export default function App() {
               <span className={"group-logo " + (category.includes("Claude") ? "claude" : category.includes("Gemini") ? "gemini" : category.includes("ChatGPT") ? "chatgpt" : "")}>{category.includes("Claude") ? "✳" : category.includes("Gemini") ? "✦" : category.includes("ChatGPT") ? "◎" : category.includes("Apple") ? "●" : "◈"}</span>
               <strong>{category}</strong>
               <small>{category === "Claude" ? "Pro · Max · CDK · KYC · Access" : category === "Gemini & Antigravity" ? "Pro · Plus · Ultra · Veo · Antigravity" : category === "ChatGPT & Codex" ? "Plus · Go · Pro · Codex · Team" : "Предложения поставщиков"}</small>
-              <span className="min-price">от {money(Math.min(...offers.map((o) => Number(o.price) || 0)))}</span><span className="group-count">{offers.length}/{offers.length}</span>
+              <span className="min-price">от {money(Math.min(...offers.map((o) => Number(o.price) || 0)))}</span><span className="group-count">{offers.length}/{counts[category] ?? offers.length}</span>
             </button>
             {collapsed[category] !== true && offers.map((offer) => {
               const supplier = suppliersById.get(offer.supplierId);
@@ -497,7 +497,7 @@ export default function App() {
         <Field label="Название товара"><input autoFocus maxLength={300} value={offerForm.title} onChange={(e) => setOfferForm({ ...offerForm, title: e.target.value })} placeholder="ChatGPT Plus 1m CDK" /></Field>
         <div className="two-fields"><Field label="Категория"><select value={offerForm.category} onChange={(e) => setOfferForm({ ...offerForm, category: e.target.value })}><option>Claude</option><option>Gemini & Antigravity</option><option>ChatGPT & Codex</option><option>Perplexity</option><option>Apple</option><option>Adobe</option><option>AI API</option><option>Прочее</option></select></Field><Field label="Тип выдачи"><input maxLength={300} value={offerForm.kind} onChange={(e) => setOfferForm({ ...offerForm, kind: e.target.value })} placeholder="CDK / Card" /></Field></div>
         <Field label="Подпись"><input maxLength={300} value={offerForm.subtitle} onChange={(e) => setOfferForm({ ...offerForm, subtitle: e.target.value })} placeholder="Pro · 1m · CDK" /></Field>
-        <div className="two-fields"><Field label="Цена, ₽"><input type="number" min="0" step="0.01" value={offerForm.price} onChange={(e) => setOfferForm({ ...offerForm, price: e.target.value })} /></Field><Field label="Остаток"><input type="number" min="0" step="1" value={offerForm.stock} onChange={(e) => setOfferForm({ ...offerForm, stock: e.target.value })} /></Field></div>
+        <div className="two-fields"><Field label="Цена, ₽"><input type="number" min="0" step="0.01" value={offerForm.price} onChange={(e) => setOfferForm({ ...offerForm, price: e.target.value })} /></Field><Field label="Остаток"><input type="number" min="0" step="any" value={offerForm.stock} onChange={(e) => setOfferForm({ ...offerForm, stock: e.target.value })} /></Field></div>
         <div className="two-fields"><Field label="Мин. заказ"><input type="number" min="1" value={offerForm.minOrder} onChange={(e) => setOfferForm({ ...offerForm, minOrder: e.target.value })} /></Field><Field label="Макс. заказ"><input type="number" min="1" value={offerForm.maxOrder} onChange={(e) => setOfferForm({ ...offerForm, maxOrder: e.target.value })} /></Field></div>
         <Field label="Описание"><textarea rows="3" maxLength={10000} value={offerForm.description} onChange={(e) => setOfferForm({ ...offerForm, description: e.target.value })} /></Field>
         <label className="check-card"><input type="checkbox" checked={offerForm.apiAvailable} onChange={(e) => setOfferForm({ ...offerForm, apiAvailable: e.target.checked })} /><span><b>У товара заявлена покупка через API</b><small>Фильтр по пометке, не реальная интеграция.</small></span></label>

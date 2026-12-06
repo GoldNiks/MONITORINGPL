@@ -153,7 +153,7 @@ async function runUiFunctionalSmoke(window) {
     secondOfferButton.click();
     await pause(100);
     form = document.querySelector(".modal .form");
-    setValue(form?.querySelector('input[placeholder="ChatGPT Plus 1m CDK"]'), "__AI_SHOP_HUB_SMOKE_UNAVAILABLE__");
+    setValue(form?.querySelector('input[placeholder="ChatGPT Plus 1m CDK"]'), "__AI_SHOP_HUB_SMOKE_STOCK_ITEM__");
     const unavailableNumbers = form?.querySelectorAll('input[type="number"]');
     if (!unavailableNumbers || unavailableNumbers.length < 4) throw new Error("Availability test fields are missing.");
     setValue(unavailableNumbers[0], "10");
@@ -164,18 +164,59 @@ async function runUiFunctionalSmoke(window) {
     await pause(300);
 
     const unavailableOfferRow = Array.from(document.querySelectorAll(".offer-row"))
-      .find((element) => element.innerText.includes("__AI_SHOP_HUB_SMOKE_UNAVAILABLE__"));
+      .find((element) => element.innerText.includes("__AI_SHOP_HUB_SMOKE_STOCK_ITEM__"));
     if (unavailableOfferRow) throw new Error("Offer with stock below its minimum order was shown as in stock.");
     const availabilitySummary = document.querySelector(".catalog-foot")?.innerText || "";
     if (!availabilitySummary.includes("В наличии: 1")) {
       throw new Error("In-stock counter does not exclude offers below minimum order: " + availabilitySummary);
     }
+    const groupCountBeforeEdit = document.querySelector(".group-count")?.innerText || "";
+    if (groupCountBeforeEdit !== "1/2") {
+      throw new Error("Filtered group counter should show 1 of 2 offers: " + groupCountBeforeEdit);
+    }
+
+    const editButton = document.querySelector(".detail-actions button");
+    if (!editButton) throw new Error("Offer edit button is missing.");
+    editButton.click();
+    await pause(100);
+    form = document.querySelector(".modal .form");
+    const editNumbers = form?.querySelectorAll('input[type="number"]');
+    if (!editNumbers || editNumbers.length < 4) throw new Error("Edit offer numeric fields are missing.");
+    setValue(editNumbers[1], "2.5");
+    submit(form, "edit fractional stock");
+    await pause(300);
+
+    const editedOfferRow = Array.from(document.querySelectorAll(".offer-row"))
+      .find((element) => element.innerText.includes("__AI_SHOP_HUB_SMOKE_STOCK_ITEM__"));
+    if (!editedOfferRow || !editedOfferRow.innerText.includes("2.5")) {
+      throw new Error("Editing a fractional stock value did not make the offer available.");
+    }
+    const groupCountAfterEdit = document.querySelector(".group-count")?.innerText || "";
+    if (groupCountAfterEdit !== "2/2") {
+      throw new Error("Group counter did not update after stock edit: " + groupCountAfterEdit);
+    }
+
+    let fractionalStockSaved = false;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await pause(150);
+      const response = await fetch("/api/database");
+      if (!response.ok) continue;
+      const payload = await response.json();
+      const savedOffer = payload.database?.offers?.find((item) => item.title === "__AI_SHOP_HUB_SMOKE_STOCK_ITEM__");
+      if (savedOffer && Number(savedOffer.stock) === 2.5) {
+        fractionalStockSaved = true;
+        break;
+      }
+    }
+    if (!fractionalStockSaved) throw new Error("Fractional stock edit was not persisted to SQLite.");
 
     return {
       supplierCreated: true,
       offerCreated: true,
       minimumOrderValidation: true,
       stockBelowMinimumHidden: true,
+      filteredGroupCounter: true,
+      fractionalStockEditable: true,
       localRequestCreated: true,
       total: purchase.total,
       stockUnchanged: offer.stock,
