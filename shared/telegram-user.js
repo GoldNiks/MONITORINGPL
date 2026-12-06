@@ -34,7 +34,8 @@ export function createTelegramUserConnector({
   accountStore,
   onMessage = async () => {},
   onStatus = async () => {},
-  loginTimeoutMs = 180000
+  loginTimeoutMs = 180000,
+  libraryLoader = null
 } = {}) {
   let client = null;
   let account = null;
@@ -102,6 +103,7 @@ export function createTelegramUserConnector({
   }
 
   async function loadLibrary() {
+    if (typeof libraryLoader === "function") return libraryLoader();
     const [clientModule, sessionModule, eventModule, tlModule] = await Promise.all([
       import("teleproto"),
       import("teleproto/sessions"),
@@ -118,7 +120,7 @@ export function createTelegramUserConnector({
   }
 
   function buildClient(credentials, savedSession = "") {
-    return loadLibrary().then(({ TelegramClient, StringSession, NewMessage, Api }) => {
+    return loadLibrary().then(({ TelegramClient, StringSession, NewMessage, EditedMessage, Api }) => {
       const session = new StringSession(savedSession);
       const telegramClient = new TelegramClient(
         session,
@@ -133,7 +135,7 @@ export function createTelegramUserConnector({
           sequentialUpdates: true
         }
       );
-      return { telegramClient, NewMessage, Api };
+      return { telegramClient, NewMessage, EditedMessage, Api };
     });
   }
 
