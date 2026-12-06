@@ -84,6 +84,12 @@ export function parseSupplierCatalog(text) {
 
   for (const rawLine of lines) {
     if (rawLine.length > 500) continue;
+    if (BALANCE_OR_ORDER.test(rawLine)) {
+      pendingTitle = "";
+      pendingStock = null;
+      activeProduct = null;
+      continue;
+    }
 
     const priceMatch = rawLine.match(PRICE_WITH_CURRENCY);
     const labelledPrice = rawLine.match(PRICE_LABEL);
@@ -125,13 +131,12 @@ export function parseSupplierCatalog(text) {
       continue;
     }
 
-    if (BALANCE_OR_ORDER.test(rawLine)) continue;
     if (/^(?:каталог|товары|прайс|цены|остатки|наличие|меню|помощь|раздел|категория)/i.test(rawLine)) continue;
     if (/(?:цена|стоимость|price|stock|quantity|qty)\s*[:=]/i.test(rawLine)) continue;
 
     const candidateTitle = cleanTitle(rawLine);
     if (isMetaOrUnsafeTitle(candidateTitle)) continue;
-    pendingTitle = candidateTitle;
+    if (!pendingTitle) pendingTitle = candidateTitle;
     pendingStock = null;
     activeProduct = null;
   }
