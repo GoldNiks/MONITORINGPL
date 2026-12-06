@@ -145,6 +145,10 @@ export async function startServer({
     WHERE (? = '' OR supplier_username = ?)
     ORDER BY id DESC LIMIT ?
   `);
+  const pruneSupplierPriceChanges = sqlite.prepare(`
+    DELETE FROM supplier_price_changes
+    WHERE id NOT IN (SELECT id FROM supplier_price_changes ORDER BY id DESC LIMIT 5000)
+  `);
   const readCurrentDatabase = () => {
     const row = readState.get();
     if (!row) throw new Error("Локальная база каталога недоступна.");
@@ -222,6 +226,7 @@ export async function startServer({
             changePercent,
             timestamp
           );
+          pruneSupplierPriceChanges.run();
         }
         existing.price = parsed.price;
         if (parsed.stock !== null) existing.stock = parsed.stock;
