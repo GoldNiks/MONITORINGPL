@@ -55,6 +55,20 @@ export async function startServer({
       id INTEGER PRIMARY KEY CHECK (id = 1),
       last_update_id INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS supplier_price_changes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      supplier_username TEXT NOT NULL,
+      supplier_name TEXT NOT NULL,
+      offer_id TEXT NOT NULL,
+      offer_title TEXT NOT NULL,
+      old_price REAL NOT NULL,
+      new_price REAL NOT NULL,
+      delta REAL NOT NULL,
+      change_percent REAL NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_supplier_price_changes_time
+      ON supplier_price_changes(created_at DESC, supplier_username);
     INSERT OR IGNORE INTO telegram_state (id, last_update_id) VALUES (1, 0);
     CREATE TABLE IF NOT EXISTS app_state (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -117,6 +131,20 @@ export async function startServer({
   const listTelegramMessages = sqlite.prepare("SELECT id, direction, supplier_username AS supplierUsername, message_id AS messageId, text, reply_markup_json AS replyMarkupJson, created_at AS createdAt FROM telegram_messages WHERE (? = '' OR supplier_username = ?) ORDER BY id DESC LIMIT ?");
   const readTelegramOffset = sqlite.prepare("SELECT last_update_id FROM telegram_state WHERE id = 1");
   const writeTelegramOffset = sqlite.prepare("UPDATE telegram_state SET last_update_id = ? WHERE id = 1");
+  const insertSupplierPriceChange = sqlite.prepare(`
+    INSERT INTO supplier_price_changes (
+      supplier_username, supplier_name, offer_id, offer_title,
+      old_price, new_price, delta, change_percent, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const listSupplierPriceChanges = sqlite.prepare(`
+    SELECT id, supplier_username AS supplierUsername, supplier_name AS supplierName,
+      offer_id AS offerId, offer_title AS offerTitle, old_price AS oldPrice,
+      new_price AS newPrice, delta, change_percent AS changePercent, created_at AS createdAt
+    FROM supplier_price_changes
+    WHERE (? = '' OR supplier_username = ?)
+    ORDER BY id DESC LIMIT ?
+  `);
   const readCurrentDatabase = () => {
     const row = readState.get();
     if (!row) throw new Error("Локальная база каталога недоступна.");
@@ -176,6 +204,25 @@ export async function startServer({
       );
 
       if (existing) {
+        const previousPrice = Number(existing.price);
+        const currentPrice = Number(parsed.price);
+        if (Number.isFinite(previousPrice) && Number.isFinite(currentPrice) && previousPrice !== currentPrice) {
+          const delta = Number((currentPrice - previousPrice).toFixed(4));
+          const changePercent = previousPrice === 0
+            ? 0
+            : Number(((delta / previousPrice) * 100).toFixed(2));
+          insertSupplierPriceChange.run(
+            username,
+            supplier.name,
+            existing.id,
+            existing.title,
+            previousPrice,
+            currentPrice,
+            delta,
+            changePercent,
+            timestamp
+          );
+        }
         existing.price = parsed.price;
         if (parsed.stock !== null) existing.stock = parsed.stock;
         existing.telegramUpdatedAt = timestamp;
@@ -330,6 +377,16 @@ export async function startServer({
       return { ...message, replyMarkup };
     });
     res.json({ messages: rows });
+  });
+
+  api.get("/api/telegram/price-changes", (req, res) => {
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 30;
+    const username = String(req.query.username || "").trim().replace(/^@/, "").toLowerCase();
+    if (username && !/^[a-z0-9_]{5,32}$/.test(username)) {
+      return res.status(400).json({ error: "Некорректный Telegram username." });
+    }
+    res.json({ changes: listSupplierPriceChanges.all(username, username, limit) });
   });
 
   api.get("/api/telegram/monitor/status", (_req, res) => {
