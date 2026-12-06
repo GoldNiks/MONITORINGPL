@@ -126,7 +126,7 @@ export function parseSupplierCatalog(text) {
     }
 
     if (BALANCE_OR_ORDER.test(rawLine)) continue;
-    if (/^(?:каталог|товары|прайс|цены|остатки|наличие|меню|помощь|раздел|категория)\b?/i.test(rawLine)) continue;
+    if (/^(?:каталог|товары|прайс|цены|остатки|наличие|меню|помощь|раздел|категория)/i.test(rawLine)) continue;
     if (/(?:цена|стоимость|price|stock|quantity|qty)\s*[:=]/i.test(rawLine)) continue;
 
     const candidateTitle = cleanTitle(rawLine);
