@@ -393,7 +393,7 @@ export default function App() {
       <div className="top-actions">
         <span className="currency-pill">₽ <small>$</small></span>
         <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
-        <button onClick={() => setModal("receipts")}><FileJson size={13} /> Чеки <small>{db.purchases.length}</small></button>
+        <button onClick={() => setModal("receipts")}><FileJson size={13} /> Заявки <small>{db.purchases.length}</small></button>
         <button onClick={() => setModal("keys")}><KeyRound size={13} /> Ключи</button>
         <button onClick={() => fetch("/api/health").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then(() => { setCanWriteDatabase(true); setDatabaseMode("SQLite"); toastMsg("SQLite доступна. Локальная копия будет синхронизирована."); }).catch(() => toastMsg("Локальный сервер базы недоступен."))}><RefreshCw size={13} /> Проверить БД</button>
       </div>
@@ -417,7 +417,7 @@ export default function App() {
             <button className="supplier-main" onClick={() => setActiveSupplier(activeSupplier === s.id ? "all" : s.id)}>
               <span className="supplier-avatar">{s.name.slice(0, 1).toUpperCase()}</span>
               <span className="supplier-copy"><strong>{s.name}</strong>{Number(s.balance) > 0 && <small>{money(s.balance)}</small>}</span>
-              <span className="supplier-count">{s.catalogCount ?? offerCounts[s.id] ?? "—"}</span>
+              <span className="supplier-count">{offerCounts[s.id] ?? 0}</span>
             </button>
             <button className="supplier-more" onClick={() => openSupplier(s)} title="Редактировать площадку"><MoreHorizontal size={14} /></button>
           </div>)}
@@ -509,12 +509,12 @@ export default function App() {
         <Field label="Количество"><input autoFocus type="number" min={chosen.minOrder || 1} max={Math.min(Number(chosen.maxOrder || 100), Number(chosen.stock))} step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
         <Field label="Комментарий"><textarea rows="2" maxLength={5000} value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
         <div className="purchase-total"><span>Итого</span><strong>{money((Number(quantity) || 0) * Number(chosen.price))}</strong></div>
-        <div className="form-note"><AlertCircle size={13} /> Заявка попадёт в историю «Чеки». Для реальной покупки нужна интеграция API этого магазина.</div>
+        <div className="form-note"><AlertCircle size={13} /> Заявка попадёт в историю заявок. Для реальной покупки нужна интеграция API этого магазина.</div>
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><ShoppingCart size={13} /> Создать заявку</button></div>
       </form>
     </Modal>}
 
-    {modal === "receipts" && <Modal title="Заявки и чеки" note="История заявок, сохранённых в этой программе." onClose={() => setModal("")} wide>
+    {modal === "receipts" && <Modal title="История заявок" note="История локальных заявок, не отправленных поставщикам." onClose={() => setModal("")} wide>
       {db.purchases.length ? <div className="receipt-list">{db.purchases.map((p) => <div className="receipt-row" key={p.id}><div><b>{p.title}</b><small>{p.supplier} · @{p.username} · {new Date(p.createdAt).toLocaleString("ru-RU")}</small><small>{p.id} · {p.status}</small></div><strong>{money(p.total)}<small>{p.quantity} × {money(p.unitPrice)}</small></strong></div>)}</div> : <div className="empty-modal">Заявок пока нет</div>}
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}

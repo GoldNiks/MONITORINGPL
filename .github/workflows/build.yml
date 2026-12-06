@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: desktop-build-${{ github.ref }}
@@ -19,14 +19,40 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24
 
+      - name: Resolve and generate the npm dependency lockfile
+        run: npm install --package-lock-only --ignore-scripts --audit=false
+
+      - name: Commit the resolved lockfile on main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git diff --cached --quiet
+          $diffExitCode = $LASTEXITCODE
+          if ($diffExitCode -eq 1) {
+            git commit -m "chore: pin npm dependency tree"
+            if ($LASTEXITCODE -ne 0) { throw "Could not commit the npm lockfile." }
+            $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:GH_TOKEN"))
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD:main
+            if ($LASTEXITCODE -ne 0) { throw "Could not push the npm lockfile to main." }
+          } elseif ($diffExitCode -ne 0) {
+            throw "Could not inspect changes to package-lock.json."
+          }
+
       - name: Install dependencies and rebuild native modules
-        run: npm install
+        run: npm ci
 
       - name: Audit npm dependency vulnerabilities
         shell: pwsh

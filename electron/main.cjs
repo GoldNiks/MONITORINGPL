@@ -55,6 +55,114 @@ async function waitForRenderer(window) {
   throw new Error("Интерфейс не отрисовался за 20 секунд. Состояние страницы: " + JSON.stringify(lastState));
 }
 
+async function runUiFunctionalSmoke(window) {
+  const script = String.raw\`(async () => {
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const setValue = (element, value) => {
+      if (!element) throw new Error("Missing UI field while running functional smoke test.");
+      const prototype = element instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : element instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+      if (!setter) throw new Error("Could not set a controlled form field.");
+      setter.call(element, String(value));
+      element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+    };
+    const submit = (form, label) => {
+      if (!form) throw new Error("Missing " + label + " form.");
+      const accepted = form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      return accepted;
+    };
+
+    const addSupplierButton = document.querySelector(".add-supplier");
+    if (!addSupplierButton) throw new Error("Add supplier button is missing.");
+    addSupplierButton.click();
+    await pause(100);
+
+    let form = document.querySelector(".modal .form");
+    const supplierInputs = form?.querySelectorAll("input");
+    if (!supplierInputs || supplierInputs.length < 3) throw new Error("Supplier form fields are missing.");
+    setValue(supplierInputs[0], "__AI_SHOP_HUB_SMOKE_SUPPLIER__");
+    setValue(supplierInputs[1], "aishop_hub_smoke_bot");
+    setValue(supplierInputs[2], "50");
+    submit(form, "supplier");
+    await pause(250);
+
+    const addOfferButton = document.querySelector(".add-offer");
+    if (!addOfferButton) throw new Error("Add offer button is missing after supplier creation.");
+    addOfferButton.click();
+    await pause(100);
+
+    form = document.querySelector(".modal .form");
+    setValue(form?.querySelector('input[placeholder="ChatGPT Plus 1m CDK"]'), "__AI_SHOP_HUB_SMOKE_ITEM__");
+    const numberInputs = form?.querySelectorAll('input[type="number"]');
+    if (!numberInputs || numberInputs.length < 4) throw new Error("Offer numeric fields are missing.");
+    setValue(numberInputs[0], "20.5");
+    setValue(numberInputs[1], "5");
+    setValue(numberInputs[2], "2");
+    setValue(numberInputs[3], "3");
+    submit(form, "offer");
+    await pause(250);
+
+    const buyButton = document.querySelector(".buy-button");
+    if (!buyButton || buyButton.disabled) throw new Error("The new offer is not available for a local request.");
+    buyButton.click();
+    await pause(100);
+
+    form = document.querySelector(".modal .form");
+    const quantityInput = form?.querySelector('input[type="number"]');
+    if (!quantityInput) throw new Error("Request quantity input is missing.");
+    setValue(quantityInput, "1");
+    submit(form, "purchase");
+    await pause(100);
+    const validationMessage = document.querySelector(".toast")?.innerText || "";
+    if (!validationMessage.includes("Количество должно быть целым числом от 2 до 3")) {
+      throw new Error("Minimum order validation did not reject quantity 1: " + validationMessage);
+    }
+
+    setValue(quantityInput, "2");
+    submit(form, "purchase");
+
+    let database = null;
+    let supplier = null;
+    let offer = null;
+    let purchase = null;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await pause(200);
+      const response = await fetch("/api/database");
+      if (!response.ok) continue;
+      const payload = await response.json();
+      database = payload.database;
+      supplier = database?.suppliers?.find((item) => item.username === "aishop_hub_smoke_bot");
+      offer = database?.offers?.find((item) => item.title === "__AI_SHOP_HUB_SMOKE_ITEM__");
+      purchase = offer && database?.purchases?.find((item) => item.offerId === offer.id && Number(item.quantity) === 2);
+      if (supplier && offer && purchase) break;
+    }
+
+    if (!supplier || !offer || !purchase) {
+      throw new Error("Supplier, offer and local request were not all persisted to SQLite.");
+    }
+    if (Number(purchase.total) !== 41 || Number(offer.stock) !== 5 || Number(supplier.balance) !== 50) {
+      throw new Error("Local request changed stock/balance or calculated the wrong total.");
+    }
+
+    return {
+      supplierCreated: true,
+      offerCreated: true,
+      minimumOrderValidation: true,
+      localRequestCreated: true,
+      total: purchase.total,
+      stockUnchanged: offer.stock,
+      supplierBalanceUnchanged: supplier.balance
+    };
+  })()\`;
+  const result = await window.webContents.executeJavaScript(script, true);
+  if (!result?.localRequestCreated) throw new Error("Packaged UI functional smoke test returned an invalid result.");
+  return result;
+}
+
 async function showRendererError(window, error) {
   if (!window || window.isDestroyed()) return;
   const message = escapeHtml(error?.stack || error?.message || String(error));
@@ -206,6 +314,8 @@ if (!gotSingleInstanceLock) {
             throw new Error("Окно Electron не стало видимым или приложение не заняло клиентскую область: " + JSON.stringify(visibleState));
           }
           log("PACKAGED ELECTRON VISIBLE WINDOW SMOKE TEST PASSED", visibleState);
+          const uiState = await runUiFunctionalSmoke(mainWindow);
+          log("PACKAGED ELECTRON UI CRUD SMOKE TEST PASSED", uiState);
           await shutdown();
           app.exit(0);
           return;

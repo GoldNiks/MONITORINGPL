@@ -25,7 +25,7 @@ SQLite-файл хранится в системной папке данных �
 Node.js 24:
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -40,7 +40,7 @@ npm run test:desktop
 npm run dist:win
 ```
 
-Windows workflow проверяет сохранение SQLite и отказ от некорректных записей, аудитирует npm-зависимости, проверяет production HTML/JS/CSS/API, запускает собранный Electron, проверяет монтирование React и видимость окна, затем упаковывает Windows x64 desktop-программу в ZIP.
+Windows workflow создаёт и сохраняет `package-lock.json`, устанавливает зависимости через `npm ci`, аудитирует npm-зависимости, проверяет SQLite (включая восстановление повреждённой базы), production HTML/JS/CSS/API, запускает Electron в оконном режиме и проверяет создание площадки, товара и локальной заявки через UI, затем упаковывает Windows x64 desktop-программу в ZIP.
 
 ## Интеграции поставщиков
 
