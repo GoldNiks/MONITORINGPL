@@ -352,7 +352,7 @@ export default function TelegramPanel({ suppliers = [], onToast = () => {} }) {
             </div>
             <div className="telegram-price-change-values">
               <span>{Number(change.oldPrice).toLocaleString("ru-RU")} ₽ → {Number(change.newPrice).toLocaleString("ru-RU")} ₽</span>
-              <strong className={increased ? "increase" : "decrease"}>{increased ? "+" : ""}{Number(change.changePercent).toLocaleString("ru-RU", { maximumFractionDigits: 2 })}%</strong>
+              <strong className={increased ? "increase" : "decrease"}>{Number(change.oldPrice) === 0 ? "—" : (increased ? "+" : "") + Number(change.changePercent).toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + "%"}</strong>
             </div>
           </div>;
         })}
