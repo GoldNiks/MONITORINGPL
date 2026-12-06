@@ -35,6 +35,10 @@ try {
   const styleResponse = await fetch(new URL(stylePath, baseUrl));
   assert.equal(styleResponse.status, 200, "Built application CSS must be served");
 
+  const postToSpa = await fetch(new URL("not-a-route", baseUrl), { method: "POST" });
+  assert.equal(postToSpa.status, 404, "Production SPA fallback must reject non-GET methods");
+  assert.ok((postToSpa.headers.get("content-type") || "").includes("text/plain"), "Non-GET requests must not receive the SPA HTML document");
+
   const healthResponse = await fetch(new URL("api/health", baseUrl));
   assert.equal(healthResponse.status, 200, "Local API health route must remain available");
 

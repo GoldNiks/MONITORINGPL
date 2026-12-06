@@ -126,9 +126,7 @@ try {
   assert.equal(apiRoot.status, 404, "The bare /api path must not return the SPA document");
   assert.equal((await apiRoot.json()).error, "API route not found");
 
-  const postToSpa = await fetch(`http://127.0.0.1:${port}/not-a-route`, { method: "POST" });
-  assert.equal(postToSpa.status, 404, "Non-GET requests must not receive the SPA HTML fallback");
-  assert.ok((postToSpa.headers.get("content-type") || "").includes("text/plain"), "POST fallback must return plain text, not HTML");
+
 
   const malformedJson = await fetch(`http://127.0.0.1:${port}/api/database`, {
     method: "PUT",

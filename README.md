@@ -42,7 +42,7 @@ npm run test:desktop
 npm run dist:win
 ```
 
-Windows workflow создаёт и сохраняет `package-lock.json`, устанавливает зависимости через `npm ci`, аудитирует npm-зависимости, проверяет SQLite (включая восстановление повреждённой базы), production HTML/JS/CSS/API, запускает Electron в оконном режиме и проверяет создание площадки, товара и локальной заявки через UI, затем упаковывает Windows x64 desktop-программу в ZIP.
+Windows workflow создаёт и сохраняет `package-lock.json`, устанавливает зависимости через `npm ci`, аудитирует npm-зависимости, проверяет SQLite (включая восстановление повреждённой базы), production HTML/JS/CSS/API, Production smoke also verifies that SPA fallback rejects non-GET methods., запускает Electron в оконном режиме и проверяет создание площадки, товара и локальной заявки через UI, затем упаковывает Windows x64 desktop-программу в ZIP.
 
 ## Интеграции поставщиков
 
