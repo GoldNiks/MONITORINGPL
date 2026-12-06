@@ -79,6 +79,7 @@ export default function App() {
   const [quantity, setQuantity] = useState("1");
   const [memo, setMemo] = useState("");
   const [collapsed, setCollapsed] = useState({});
+  const hasLocalChanges = useMemo(() => JSON.stringify(db) !== JSON.stringify(SAMPLE), [db]);
   const fileRef = useRef(null);
   const searchRef = useRef(null);
   const saveQueueRef = useRef(Promise.resolve());
@@ -117,6 +118,8 @@ export default function App() {
 
   useEffect(() => {
     if (!databaseReady) return;
+    // Do not turn the initial demo state into a pending backup when SQLite failed to load.
+    if (!canWriteDatabase && !localBackup.available && !hasLocalChanges) return;
     setSaved(false);
     setDatabaseMode("Сохранение...");
     const revision = crypto.randomUUID();
