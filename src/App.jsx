@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
 import { mergeDatabaseSnapshots } from "../shared/database-merge.js";
-import TelegramPanel from "./TelegramPanel.jsx";
+import TelegramPanel from "./TelegramPanel.jsx";\nimport SourcesPanel from "./SourcesPanel.jsx";
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Download,
-  ExternalLink, FileJson, Filter, KeyRound, Layers3, MoreHorizontal,
+  ExternalLink, FileJson, Filter, Globe2, KeyRound, Layers3, MoreHorizontal,
   Package, Pencil, Plus, RefreshCw, Search, SearchX, Settings2, ShoppingCart,
   SlidersHorizontal, Store, Trash2, Upload, Wallet, X, Zap
 } from "lucide-react";
@@ -317,9 +317,10 @@ export default function App() {
     e.preventDefault();
     const name = supplierForm.name.trim();
     const username = supplierForm.username.trim().replace(/^@/, "");
-    if (!name || !username) return toastMsg("Заполни название и Telegram username.");
+    if (!name) return toastMsg("Укажи название поставщика.");
     if (name.length > 200) return toastMsg("Название площадки не должно превышать 200 символов.");
-    if (!/^[a-zA-Z0-9_]{5,32}$/.test(username)) return toastMsg("Telegram username должен содержать 5–32 символа: латиница, цифры и _.");
+    if (username && !/^[a-zA-Z0-9_]{5,32}$/.test(username)) return toastMsg("Telegram username должен содержать 5–32 символа: латиница, цифры и _.");
+    if (username && db.suppliers.some((supplier) => supplier.id !== editId && supplier.username === username)) return toastMsg("Поставщик с таким Telegram username уже добавлен.");
     const balance = Number(supplierForm.balance);
     if (!Number.isFinite(balance) || balance < 0) return toastMsg("Баланс должен быть неотрицательным числом.");
     const id = editId || "shop-" + crypto.randomUUID();
@@ -342,7 +343,7 @@ export default function App() {
 
   const openSupplier = (supplier) => {
     setEditId(supplier.id);
-    setSupplierForm({ name: supplier.name, username: supplier.username, balance: String(supplier.balance || 0), apiEnabled: Boolean(supplier.apiEnabled) });
+    setSupplierForm({ name: supplier.name, username: supplier.username || "", balance: String(supplier.balance || 0), apiEnabled: Boolean(supplier.apiEnabled) });
     setModal("supplier");
   };
 
@@ -466,7 +467,7 @@ export default function App() {
       <div className="global-search"><Search size={15} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по каталогу (RU/EN, cloud, 7d, Ultra)..." /><kbd>Ctrl+K</kbd></div>
       <div className="top-actions">
         <span className="currency-pill">₽</span>
-        <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
+        <button onClick={() => setModal("sources")}><Globe2 size={13} /> Источники</button>\n        <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
         <button onClick={() => setModal("receipts")}><FileJson size={13} /> Заявки <small>{db.purchases.length}</small></button>
         <button onClick={() => setModal("keys")}><KeyRound size={13} /> Ключи</button>
         <button onClick={() => fetch("/api/health").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then(() => { setCanWriteDatabase(true); setDatabaseMode("SQLite"); toastMsg("SQLite доступна. Локальная копия будет синхронизирована."); }).catch(() => toastMsg("Локальный сервер базы недоступен."))}><RefreshCw size={13} /> Проверить БД</button>
@@ -541,7 +542,7 @@ export default function App() {
           <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Покупка по API: {chosen.apiAvailable && chosenSupplier.apiEnabled ? "Заявлена" : "Не подтверждена"}</li></ul></div></div>
           <div className="detail-bottom">
             <button className="buy-button" disabled={!hasPurchasableStock(chosen)} onClick={() => { setQuantity(String(chosen.minOrder || 1)); setMemo(""); setModal("purchase"); }}><ShoppingCart size={14} /> Создать заявку</button>
-            <button className="telegram-button" onClick={() => window.open("https://t.me/" + chosenSupplier.username.replace(/^@/, ""), "_blank", "noopener,noreferrer")}><ExternalLink size={13} /> Открыть в Telegram</button>
+            {chosenSupplier.username && <button className="telegram-button" onClick={() => window.open("https://t.me/" + chosenSupplier.username.replace(/^@/, ""), "_blank", "noopener,noreferrer")}><ExternalLink size={13} /> Открыть в Telegram</button>}
             <div className="detail-actions"><button onClick={() => openOffer(chosen)}><Pencil size={12} /> Изменить</button><button onClick={() => deleteOffer(chosen)}><Trash2 size={12} /> Удалить</button></div>
             <small className="caveat">Покупка пока создаёт локальную заявку. Реальная отправка боту и оплата не подключены.</small>
           </div>
@@ -554,10 +555,10 @@ export default function App() {
     {modal === "supplier" && <Modal title={editId ? "Редактировать площадку" : "Добавить площадку"} note="Изменения автоматически сохраняются в локальной базе SQLite." onClose={() => setModal("")}>
       <form className="form" onSubmit={saveSupplier}>
         <Field label="Название магазина"><input autoFocus maxLength={200} value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Например, Grade Market" /></Field>
-        <Field label="Telegram username"><div className="prefix-input"><span>@</span><input value={supplierForm.username} onChange={(e) => setSupplierForm({ ...supplierForm, username: e.target.value.replace(/^@/, "") })} placeholder="supplier_bot" /></div></Field>
+        <Field label="Telegram username (необязательно)"><div className="prefix-input"><span>@</span><input value={supplierForm.username} onChange={(e) => setSupplierForm({ ...supplierForm, username: e.target.value.replace(/^@/, "") })} placeholder="Можно оставить пустым" /></div></Field>
         <Field label="Баланс в магазине, ₽"><input type="number" min="0" step="0.01" value={supplierForm.balance} onChange={(e) => setSupplierForm({ ...supplierForm, balance: e.target.value })} /></Field>
         <label className="check-card"><input type="checkbox" checked={supplierForm.apiEnabled} onChange={(e) => setSupplierForm({ ...supplierForm, apiEnabled: e.target.checked })} /><span><b>У поставщика есть Partner API</b><small>Это пометка, а не действующее подключение.</small></span></label>
-        <div className="form-note"><AlertCircle size={13} /> Для реального мониторинга и заказа нужны документация и ключ Partner API этого магазина.</div>
+        <div className="form-note"><AlertCircle size={13} /> Telegram username нужен только для переписки с ботом. Публичные сайты, каналы, RSS и JSON подключаются отдельно через «Источники».</div>
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><Check size={13} /> Сохранить</button></div>
       </form>
       {editId && <button className="delete-shop" onClick={() => { const s = db.suppliers.find((x) => x.id === editId); if (s && deleteSupplier(s)) setModal(""); }}><Trash2 size={13} /> Удалить площадку</button>}
@@ -602,8 +603,89 @@ export default function App() {
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
 
+    {modal === "sources" && <Modal title="Источники данных" note="Автоматический мониторинг без отправки команд поставщикам." onClose={() => setModal("")} wide>
+      <SourcesPanel
+        suppliers={db.suppliers}
+        onSaveSources={(supplierId, sources) => {
+          setDb((current) => ({
+            ...current,
+            suppliers: current.suppliers.map((supplier) => supplier.id === supplierId ? { ...supplier, sources } : supplier)
+          }));
+        }}
+        onImportProducts={(supplierId, products, fileName) => {
+          const timestamp = new Date().toISOString();
+          setDb((current) => {
+            const offers = [...current.offers];
+            for (const product of products) {
+              const title = String(product.title || "").trim().slice(0, 300);
+              const normalizedTitle = title.toLocaleLowerCase("ru-RU").replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+              if (!normalizedTitle || !Number.isFinite(Number(product.price)) || Number(product.price) < 0) continue;
+              const existing = offers.find((offer) =>
+                offer.supplierId === supplierId &&
+                offer.sourceManaged === true &&
+                offer.title.toLocaleLowerCase("ru-RU").replace(/[^\\p{L}\\p{N}]+/gu, " ").trim() === normalizedTitle
+              );
+              const stockKnown = product.stock !== null && product.stock !== undefined && Number.isFinite(Number(product.stock));
+              if (existing) {
+                if (!existing.manualPriceOverride) existing.price = Number(product.price);
+                if (!existing.manualStockOverride && stockKnown) existing.stock = Number(product.stock);
+                if (!existing.manualStockOverride) existing.stockStatus = stockKnown ? "verified" : "price_only";
+                existing.sourceId = "file-import:" + supplierId;
+                existing.sourceUpdatedAt = timestamp;
+                existing.description = "Импортировано из " + fileName;
+              } else {
+                offers.push({
+                  id: "file-" + crypto.randomUUID(),
+                  supplierId,
+                  title,
+                  category: /chatgpt|openai|codex/i.test(title) ? "ChatGPT & Codex"
+                    : /claude|anthropic/i.test(title) ? "Claude"
+                    : /gemini|google/i.test(title) ? "Gemini & Antigravity"
+                    : /perplexity/i.test(title) ? "Perplexity"
+                    : /adobe/i.test(title) ? "Adobe"
+                    : /apple/i.test(title) ? "Apple"
+                    : "Прочее",
+                  subtitle: "Импортированный прайс",
+                  kind: "Source",
+                  price: Number(product.price),
+                  stock: stockKnown ? Number(product.stock) : 0,
+                  minOrder: 1,
+                  maxOrder: 100,
+                  description: "Импортировано из " + fileName,
+                  apiAvailable: false,
+                  sourceManaged: true,
+                  sourceId: "file-import:" + supplierId,
+                  sourceUpdatedAt: timestamp,
+                  manualPriceOverride: false,
+                  manualStockOverride: false,
+                  stockStatus: stockKnown ? "verified" : "price_only"
+                });
+              }
+            }
+            return { ...current, sampleData: false, offers };
+          });
+          toastMsg("Прайс импортирован. Каталог обновится автоматически.");
+        }}
+        onRefreshDatabase={async () => {
+          const response = await fetch("/api/database");
+          if (!response.ok) throw new Error("Не удалось обновить каталог из SQLite.");
+          const payload = await response.json();
+          const nextDatabase = normalizeLegacyDatabase(payload.database);
+          const validationError = validateDatabase(nextDatabase);
+          if (validationError) throw new Error(validationError);
+          backendUpdatedAtRef.current = payload.updatedAt || "";
+          backendDatabaseRef.current = nextDatabase;
+          latestDatabaseRef.current = nextDatabase;
+          setDb(nextDatabase);
+          setDatabaseMode("SQLite");
+          setSaved(true);
+        }}
+      />
+      <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
+    </Modal>}
+
     {modal === "keys" && <Modal title="API и подключения" note="Подключение и текстовый мониторинг Telegram-поставщиков." onClose={() => setModal("")} wide>
-      <TelegramPanel suppliers={db.suppliers} onToast={toastMsg} />
+      <TelegramPanel suppliers={db.suppliers.filter((supplier) => supplier.username)} onToast={toastMsg} />
       <div className="form-note" style={{ marginTop: 10 }}><AlertCircle size={13} /> Реальное оформление закупки, обновление каталога и остатка требуют протокола или Partner API поставщика. Кнопка создания заявки в каталоге пока не списывает деньги.</div>
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
