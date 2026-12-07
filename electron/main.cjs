@@ -82,10 +82,9 @@ async function runUiFunctionalSmoke(window) {
 
     let form = document.querySelector(".modal .form");
     const supplierInputs = form?.querySelectorAll("input");
-    if (!supplierInputs || supplierInputs.length < 3) throw new Error("Supplier form fields are missing.");
+    if (!supplierInputs || supplierInputs.length < 2) throw new Error("Supplier name and Telegram username fields are missing.");
     setValue(supplierInputs[0], "__AI_SHOP_HUB_SMOKE_SUPPLIER__");
     setValue(supplierInputs[1], "aishop_hub_smoke_bot");
-    setValue(supplierInputs[2], "50");
     submit(form, "supplier");
 
     let database = null;
