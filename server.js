@@ -369,7 +369,7 @@ export async function startServer({
 
   const normalizedProductTitle = (value) => String(value || "")
     .toLocaleLowerCase("ru-RU")
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
   const categoryForTitle = (title) => /chatgpt|openai|codex/i.test(title) ? "ChatGPT & Codex"
@@ -461,7 +461,7 @@ export async function startServer({
               }
               existing.sourceId = source.id;
               existing.sourceUpdatedAt = timestamp;
-              existing.description = "Источник: " + source.url + (parsed.rawLine ? "\\n" + parsed.rawLine : "");
+              existing.description = "Источник: " + source.url + (parsed.rawLine ? "\n" + parsed.rawLine : "");
             } else {
               database.offers.push({
                 id: "src-" + randomUUID(),
@@ -479,7 +479,7 @@ export async function startServer({
                 stock: parsed.stock === null || parsed.stock === undefined ? 0 : parsed.stock,
                 minOrder: 1,
                 maxOrder: 100,
-                description: "Источник: " + source.url + (parsed.rawLine ? "\\n" + parsed.rawLine : ""),
+                description: "Источник: " + source.url + (parsed.rawLine ? "\n" + parsed.rawLine : ""),
                 apiAvailable: false,
                 sourceManaged: true,
                 sourceId: source.id,
