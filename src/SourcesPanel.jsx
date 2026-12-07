@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, Clock3, FileUp, Globe2, LoaderCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 const SOURCE_TYPES = [
@@ -137,6 +137,7 @@ export default function SourcesPanel({
   const [message, setMessage] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [intervalDrafts, setIntervalDrafts] = useState({});
+  const [priceChanges, setPriceChanges] = useState([]);
   const fileRef = useRef(null);
 
   const selectedSupplier = useMemo(
@@ -144,6 +145,23 @@ export default function SourcesPanel({
     [suppliers, supplierId]
   );
   const sources = Array.isArray(selectedSupplier?.sources) ? selectedSupplier.sources : [];
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedSupplier?.id) {
+      setPriceChanges([]);
+      return () => { active = false; };
+    }
+    fetch("/api/sources/price-changes?" + new URLSearchParams({ supplierId: selectedSupplier.id, limit: "30" }))
+      .then(async (response) => {
+        const payload = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(payload?.error || "Не удалось загрузить историю цен.");
+        if (active) setPriceChanges(Array.isArray(payload.changes) ? payload.changes : []);
+      })
+      .catch(() => { if (active) setPriceChanges([]); });
+    return () => { active = false; };
+  }, [selectedSupplier?.id]);
+
 
   const saveSources = (nextSources) => {
     if (selectedSupplier) onSaveSources(selectedSupplier.id, nextSources);
@@ -189,6 +207,9 @@ export default function SourcesPanel({
         throw new Error(result?.error || "Источник не ответил.");
       }
       await onRefreshDatabase();
+      const historyResponse = await fetch("/api/sources/price-changes?" + new URLSearchParams({ supplierId: selectedSupplier.id, limit: "30" }));
+      const historyPayload = await historyResponse.json().catch(() => null);
+      if (historyResponse.ok) setPriceChanges(Array.isArray(historyPayload?.changes) ? historyPayload.changes : []);
     } catch (error) {
       setMessage(error?.message || "Ошибка проверки источника.");
     } finally {
@@ -283,6 +304,18 @@ export default function SourcesPanel({
       })}
     </div> : <div className="sources-empty"><Globe2 size={21} /><b>Источники ещё не добавлены</b><span>Добавь публичный адрес или загрузи прайс CSV/JSON.</span></div>}
 
+    {!!priceChanges.length && <div className="sources-list sources-price-history">
+      <div className="sources-list-head"><b>История изменения цен</b><span>{priceChanges.length}</span></div>
+      {priceChanges.slice(0, 20).map((change) => {
+        const increased = Number(change.delta) > 0;
+        return <div className="sources-price-change" key={change.id}>
+          <div><b>{change.offerTitle}</b><small>{formatDate(change.createdAt)}</small></div>
+          <div><span>{Number(change.oldPrice).toLocaleString("ru-RU")} ₽ → {Number(change.newPrice).toLocaleString("ru-RU")} ₽</span>
+            <strong className={increased ? "increase" : "decrease"}>{Number(change.oldPrice) === 0 ? "—" : (increased ? "+" : "") + Number(change.changePercent).toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + "%"}</strong>
+          </div>
+        </div>;
+      })}
+    </div>}
     {message && <div className="sources-message"><AlertCircle size={13} />{message}</div>}
     <div className="sources-footnote">Важно: мониторинг не отправляет сообщения поставщикам и не требует их настройки. Закрытые каталоги, страницы с обязательным входом, антибот-защита и JavaScript-каталоги могут не отдавать товары. Отсутствующий остаток остаётся неизвестным, а не превращается в «0».</div>
   </div>;
