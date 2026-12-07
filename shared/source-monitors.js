@@ -22,7 +22,7 @@ function decodeHtml(value) {
 
 function htmlToText(value) {
   return decodeHtml(String(value || "")
-    .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/gi, "$1")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1")
     .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?\s*>/gi, "\n")
     .replace(/<\/(?:p|div|li|tr|section|h[1-6]|article)>/gi, "\n")
