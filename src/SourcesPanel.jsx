@@ -136,6 +136,7 @@ export default function SourcesPanel({
   const [busyId, setBusyId] = useState("");
   const [message, setMessage] = useState("");
   const [importBusy, setImportBusy] = useState(false);
+  const [intervalDrafts, setIntervalDrafts] = useState({});
   const fileRef = useRef(null);
 
   const selectedSupplier = useMemo(
@@ -204,10 +205,16 @@ export default function SourcesPanel({
     saveSources(sources.filter((item) => item.id !== source.id));
   };
 
-  const updateInterval = (source, value) => {
-    const interval = Number(value);
-    if (!Number.isSafeInteger(interval) || interval < 5 || interval > 1440) return;
+  const updateInterval = (source) => {
+    const raw = intervalDrafts[source.id] ?? String(source.intervalMinutes || 15);
+    const interval = Number(raw);
+    if (!Number.isSafeInteger(interval) || interval < 5 || interval > 1440) {
+      setIntervalDrafts((current) => ({ ...current, [source.id]: String(source.intervalMinutes || 15) }));
+      setMessage("Интервал должен быть целым числом от 5 до 1440 минут.");
+      return;
+    }
     saveSources(sources.map((item) => item.id === source.id ? { ...item, intervalMinutes: interval } : item));
+    setIntervalDrafts((current) => ({ ...current, [source.id]: String(interval) }));
   };
 
   const importFile = async (event) => {
@@ -266,7 +273,7 @@ export default function SourcesPanel({
           </div>
           <div className="source-row-actions">
             <label className="source-enabled"><input type="checkbox" checked={source.enabled !== false} onChange={() => toggleSource(source)} /><span>Активен</span></label>
-            <label className="source-interval"><input type="number" min="5" max="1440" step="1" value={source.intervalMinutes || 15} onChange={(event) => updateInterval(source, event.target.value)} aria-label="Интервал проверки в минутах" /> мин.</label>
+            <label className="source-interval"><input type="number" min="5" max="1440" step="1" value={intervalDrafts[source.id] ?? String(source.intervalMinutes || 15)} onChange={(event) => setIntervalDrafts((current) => ({ ...current, [source.id]: event.target.value }))} onBlur={() => updateInterval(source)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); updateInterval(source); } }} aria-label="Интервал проверки в минутах" /> мин.</label>
             <button type="button" onClick={() => void scanSource(source)} disabled={Boolean(busyId)} title="Проверить сейчас">
               {isBusy ? <LoaderCircle size={12} className="telegram-spin" /> : <RefreshCw size={12} />} Проверить
             </button>
