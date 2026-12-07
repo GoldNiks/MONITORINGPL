@@ -34,8 +34,9 @@ function parsePrice(value) {
 
 function parseStock(value) {
   if (value === null || value === undefined || value === "") return null;
-  const number = Number(String(value).replace(",", ".").replace(/[^\d.]/g, ""));
-  if (Number.isFinite(number) && number >= 0) return number;
+  const numericText = String(value).replace(",", ".").replace(/[^\\d.]/g, "");
+  const number = numericText ? Number(numericText) : null;
+  if (number !== null && Number.isFinite(number) && number >= 0) return number;
   const text = normalized(value);
   if (/^(нет|0|out of stock|sold out|unavailable)$/.test(text)) return 0;
   if (/^(да|есть|в наличии|in stock|available)$/.test(text)) return 1;
