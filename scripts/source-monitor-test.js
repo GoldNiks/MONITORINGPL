@@ -36,8 +36,6 @@ assert.equal(jsonProducts.length, 1, "Unsupported currency records must not be s
 assert.equal(jsonProducts[0].stock, 2);
 
 await assert.rejects(() => validatePublicSourceUrl("http://127.0.0.1/admin", "website"), /публичном IP/);
-await assert.rejects(() => validatePublicSourceUrl("https://t.me/s/channel_bot", "telegram-channel").then(() => null), /публичном IP|локальные/).catch(() => {
-  // DNS for public t.me may be unavailable in the isolated test runner; explicit URL shape is covered by the scanner integration.
-});
+await assert.rejects(() => validatePublicSourceUrl("https://t.me/channel_bot", "telegram-channel"), /Нужна публичная лента/);
 
 console.log("PASS: public website, Telegram channel, RSS and JSON supplier parsers plus source URL restrictions.");
