@@ -271,7 +271,7 @@ export default function App() {
       const searchOk = !text || [o.title, o.category, o.subtitle, o.kind, shop?.name, shop?.username].filter(Boolean).join(" ").toLowerCase().includes(text);
       const supplierOk = activeSupplier === "all" || o.supplierId === activeSupplier;
       const categoryOk = activeCategory === "Все" || o.category === activeCategory;
-      const stockOk = !onlyStock || hasPurchasableStock(o);
+      const stockUnknown = ["unknown", "price_only"].includes(o.stockStatus);\n      const stockOk = !onlyStock || hasPurchasableStock(o) || stockUnknown;
       const apiOk = !onlyApi || (o.apiAvailable && shop?.apiEnabled);
       return searchOk && supplierOk && categoryOk && stockOk && apiOk;
     }).sort((a, b) => ascending ? Number(a.price) - Number(b.price) : Number(b.price) - Number(a.price));
