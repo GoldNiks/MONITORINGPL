@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { validateDatabase } from "./shared/database-schema.js";
 import { createTelegramUserConnector } from "./shared/telegram-user.js";
+import { createTelegramBusinessConnector } from "./shared/telegram-business.js";
 import { parseSupplierCatalog } from "./shared/telegram-parser.js";
 import { fetchSupplierSource } from "./shared/source-monitors.js";
 
@@ -35,7 +36,9 @@ export async function startServer({
   databaseFile = process.env.DB_PATH || path.join(__dirname, "data", "supplier-hub.sqlite"),
   serveStatic = process.env.NODE_ENV === "production",
   telegramAccountStore = null,
-  telegramLibraryLoader = null
+  telegramLibraryLoader = null,
+  telegramBusinessStore = null,
+  telegramBusinessFetch = globalThis.fetch
 } = {}) {
   fs.mkdirSync(path.dirname(databaseFile), { recursive: true });
 
@@ -286,12 +289,20 @@ export async function startServer({
     libraryLoader: telegramLibraryLoader
   });
 
+  const telegramBusiness = createTelegramBusinessConnector({
+    accountStore: telegramBusinessStore,
+    onMessage: persistIncomingMessage,
+    fetchImpl: telegramBusinessFetch
+  });
+
   let monitorBusy = false;
   let monitorTimer = null;
 
   const runSupplierMonitor = async ({ force = false, username = "" } = {}) => {
-    if (!telegram.getStatus().connected) {
-      throw new Error("Сначала подключи обычный Telegram-аккаунт.");
+    const businessReady = telegramBusiness.getStatus().connected;
+    const mtprotoReady = telegram.getStatus().connected;
+    if (!businessReady && !mtprotoReady) {
+      throw new Error("Сначала подключи своего бота к Telegram Business и дай ему доступ к чатам поставщиков.");
     }
     if (monitorBusy) return { busy: true, scanned: 0, skipped: 0 };
     monitorBusy = true;
@@ -333,7 +344,11 @@ export async function startServer({
         });
 
         try {
-          await telegram.scanSupplier(supplier.username, supplier.monitorCommand || "/start");
+          if (businessReady) {
+            await telegramBusiness.scanSupplier(supplier.username, supplier.monitorCommand || "/start");
+          } else {
+            await telegram.scanSupplier(supplier.username, supplier.monitorCommand || "/start");
+          }
           updateSupplier(supplier.username, (current) => {
             current.lastMonitorStatus = "Команда отправлена, ожидаем ответ";
           });
@@ -357,7 +372,7 @@ export async function startServer({
   };
 
   monitorTimer = setInterval(() => {
-    if (!telegram.getStatus().connected || monitorBusy) return;
+    if ((!telegram.getStatus().connected && !telegramBusiness.getStatus().connected) || monitorBusy) return;
     void runSupplierMonitor({ force: false }).catch((error) => {
       console.error("Automatic Telegram supplier monitoring failed:", error?.message || error);
     });
@@ -562,6 +577,54 @@ export async function startServer({
     res.json({ status: telegram.getStatus() });
   });
 
+  api.get("/api/telegram/business/status", (_req, res) => {
+    res.json({ status: telegramBusiness.getStatus() });
+  });
+
+  api.post("/api/telegram/business/connect", async (req, res) => {
+    try {
+      const status = await telegramBusiness.connect(req.body?.token);
+      res.json({ ok: true, status });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось подключить Business-бота." });
+    }
+  });
+
+  api.post("/api/telegram/business/disconnect", async (_req, res) => {
+    try {
+      const status = await telegramBusiness.disconnect({ clearStore: true });
+      res.json({ ok: true, status });
+    } catch (error) {
+      res.status(500).json({ error: error?.message || "Не удалось отключить Business-бота." });
+    }
+  });
+
+  api.post("/api/telegram/business/send", async (req, res) => {
+    try {
+      const message = await telegramBusiness.sendMessage(req.body?.username, req.body?.text, {
+        replyToMessageId: req.body?.replyToMessageId
+      });
+      res.json({ ok: true, message });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось отправить сообщение поставщику." });
+    }
+  });
+
+  api.post("/api/telegram/business/button", async (req, res) => {
+    try {
+      const message = await telegramBusiness.sendButton(
+        req.body?.username,
+        req.body?.messageId,
+        req.body?.rowIndex,
+        req.body?.buttonIndex,
+        req.body?.replyMarkup
+      );
+      res.json({ ok: true, message });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось отправить подпись кнопки поставщику." });
+    }
+  });
+
   api.get("/api/telegram/messages", (req, res) => {
     const rawLimit = Number(req.query.limit);
     const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 100;
@@ -674,7 +737,9 @@ export async function startServer({
 
   api.post("/api/telegram/send", async (req, res) => {
     try {
-      const result = await telegram.sendMessage(req.body?.username, req.body?.text);
+      const result = telegramBusiness.getStatus().connected
+        ? await telegramBusiness.sendMessage(req.body?.username, req.body?.text)
+        : await telegram.sendMessage(req.body?.username, req.body?.text);
       res.json({ ok: true, message: result });
     } catch (error) {
       res.status(400).json({ error: error?.message || "Не удалось отправить сообщение поставщику." });
@@ -683,12 +748,9 @@ export async function startServer({
 
   api.post("/api/telegram/button", async (req, res) => {
     try {
-      const result = await telegram.clickButton(
-        req.body?.username,
-        req.body?.messageId,
-        req.body?.rowIndex,
-        req.body?.buttonIndex
-      );
+      const result = telegramBusiness.getStatus().connected
+        ? await telegramBusiness.sendButton(req.body?.username, req.body?.messageId, req.body?.rowIndex, req.body?.buttonIndex, req.body?.replyMarkup)
+        : await telegram.clickButton(req.body?.username, req.body?.messageId, req.body?.rowIndex, req.body?.buttonIndex);
       res.json({ ok: true, message: result });
     } catch (error) {
       res.status(400).json({ error: error?.message || "Не удалось нажать кнопку Telegram." });
@@ -887,7 +949,8 @@ export async function startServer({
 
   console.log(`AI Shop Hub API listening on http://${host}:${actualPort}`);
   console.log(`SQLite database: ${databaseFile}`);
-  void telegram.restore().catch((error) => console.error("Could not restore Telegram connection:", error?.message || error));
+  void telegram.restore().catch((error) => console.error("Could not restore MTProto connection:", error?.message || error));
+  void telegramBusiness.restore().catch((error) => console.error("Could not restore Telegram Business bot:", error?.message || error));
 
   return {
     port: actualPort,
@@ -897,6 +960,7 @@ export async function startServer({
       if (monitorTimer) clearInterval(monitorTimer);
       if (sourceMonitorTimer) clearInterval(sourceMonitorTimer);
       await telegram.shutdown();
+      await telegramBusiness.shutdown();
       await new Promise((resolve, reject) => {
         httpServer.close((error) => {
           try { sqlite.close(); } catch (closeError) { if (!error) error = closeError; }
