@@ -74,7 +74,6 @@ export default function App() {
   const [activeId, setActiveId] = useState(null);
   const [query, setQuery] = useState("");
   const [onlyStock, setOnlyStock] = useState(true);
-  const [onlyApi, setOnlyApi] = useState(false);
   const [ascending, setAscending] = useState(true);
   const [modal, setModal] = useState("");
   const [editId, setEditId] = useState(null);
@@ -273,10 +272,9 @@ export default function App() {
       const categoryOk = activeCategory === "Все" || o.category === activeCategory;
       const stockUnknown = ["unknown", "price_only"].includes(o.stockStatus);
       const stockOk = !onlyStock || hasPurchasableStock(o) || stockUnknown;
-      const apiOk = !onlyApi || (o.apiAvailable && shop?.apiEnabled);
-      return searchOk && supplierOk && categoryOk && stockOk && apiOk;
+      return searchOk && supplierOk && categoryOk && stockOk;
     }).sort((a, b) => ascending ? Number(a.price) - Number(b.price) : Number(b.price) - Number(a.price));
-  }, [db.offers, suppliersById, query, activeSupplier, activeCategory, onlyStock, onlyApi, ascending]);
+  }, [db.offers, suppliersById, query, activeSupplier, activeCategory, onlyStock, ascending]);
 
   const counts = useMemo(() => {
     const result = Object.create(null);
@@ -455,7 +453,7 @@ export default function App() {
         <button className={"category-chip " + (activeCategory === "Все" ? "active" : "")} onClick={() => { setActiveCategory("Все"); setActiveSupplier("all"); }}>Все <small>{db.offers.length}</small></button>
         {Object.entries(counts).map(([name, count]) => <button key={name} className={"category-chip " + (activeCategory === name ? "active" : "")} onClick={() => { setActiveCategory(name); setActiveSupplier("all"); }}>{name} <small>{count}</small></button>)}
       </div>
-      <div className="toggles"><label><input type="checkbox" checked={onlyApi} onChange={(e) => setOnlyApi(e.target.checked)} /> API</label><label><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> В наличии</label><button title="Фильтры" onClick={() => setModal("filters")}><SlidersHorizontal size={14} /></button></div>
+      <div className="toggles"><label><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> В наличии</label><button title="Фильтры" onClick={() => setModal("filters")}><SlidersHorizontal size={14} /></button></div>
     </div>
 
     <div className="workspace">
@@ -497,7 +495,7 @@ export default function App() {
               const supplier = suppliersById.get(offer.supplierId);
               return <button key={offer.id} className={"offer-row " + (activeId === offer.id ? "selected" : "")} onClick={() => setActiveId(offer.id)}>
                 <span className="offer-product"><span className="offer-logo">{category.includes("Claude") ? "✳" : category.includes("Gemini") ? "✦" : category.includes("ChatGPT") ? "◎" : category.includes("Apple") ? "●" : "◈"}</span><span><strong>{offer.title}</strong><small>{offer.subtitle || offer.kind}</small></span></span>
-                <span className="offer-supplier"><i>{supplier?.name?.slice(0, 1) || "?"}</i>{supplier?.name || "—"}{supplier?.apiEnabled && offer.apiAvailable && <Zap size={10} className="bolt" />}</span>
+                <span className="offer-supplier"><i>{supplier?.name?.slice(0, 1) || "?"}</i>{supplier?.name || "—"}</span>
                 <strong className={"offer-price " + (offer.price <= 100 ? "green" : "")}>{money(offer.price)}</strong>
                 <span className={"offer-stock " + (!hasPurchasableStock(offer) || Number(offer.stock) <= 5 ? "low" : "")}>{["unknown", "price_only"].includes(offer.stockStatus) ? "—" : offer.stock}</span>
               </button>;
@@ -509,11 +507,11 @@ export default function App() {
 
       <aside className="details">
         {chosen && chosenSupplier ? <>
-          <div className="detail-supplier"><span className="seller-avatar">{chosenSupplier.name.slice(0, 1).toUpperCase()}</span><strong>{chosenSupplier.name}</strong><small>#{String(chosenSupplier.id).slice(-4)}</small>{chosenSupplier.apiEnabled && <Zap size={12} className="bolt" />}<button onClick={() => setActiveId(null)}><X size={15} /></button></div>
+          <div className="detail-supplier"><span className="seller-avatar">{chosenSupplier.name.slice(0, 1).toUpperCase()}</span><strong>{chosenSupplier.name}</strong><small>#{String(chosenSupplier.id).slice(-4)}</small><button onClick={() => setActiveId(null)}><X size={15} /></button></div>
           <h2>{chosen.title}</h2>
           <div className="tags"><span>{chosen.kind || "standard"}</span><span>{chosen.category}</span></div>
           <div className="detail-stats"><div><small>Цена</small><strong>{money(chosen.price)}</strong></div><div><small>Остаток</small><strong>{["unknown", "price_only"].includes(chosen.stockStatus) ? "—" : chosen.stock + " шт."}</strong><em>Мин: {chosen.minOrder || 1} · Макс: {chosen.maxOrder || "—"}</em></div></div>
-          <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Покупка по API: {chosen.apiAvailable && chosenSupplier.apiEnabled ? "Заявлена" : "Не подтверждена"}</li></ul></div></div>
+          <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Источник: {chosen.telegramManaged || chosen.telegramUpdatedAt ? "Telegram" : chosen.sourceManaged || chosen.sourceUpdatedAt ? "Публичный источник" : "Сохранённая запись"}</li></ul></div></div>
           <div className="detail-bottom">
             {chosenSupplier.username
               ? <button className="buy-button" onClick={() => { setTelegramTargetUsername(chosenSupplier.username); setModal("keys"); }}><MessageSquare size={14} /> Открыть чат поставщика</button>
@@ -537,7 +535,7 @@ export default function App() {
       {editId && <button className="delete-shop" onClick={() => { const s = db.suppliers.find((x) => x.id === editId); if (s && deleteSupplier(s)) setModal(""); }}><Trash2 size={13} /> Удалить площадку</button>}
     </Modal>}
 
-    {modal === "offer" && <Modal title={editId ? "Изменить товар" : "Добавить товар"} note="Заполни карточку предложения поставщика." onClose={() => setModal("")}>
+    {modal === "offer" && <Modal title="Изменить параметры товара" note="Ручная корректировка полученного от поставщика предложения." onClose={() => setModal("")}>
       <form className="form" onSubmit={saveOffer}>
         <Field label="Поставщик"><select value={offerForm.supplierId} onChange={(e) => setOfferForm({ ...offerForm, supplierId: e.target.value })}>{db.suppliers.map((s) => <option value={s.id} key={s.id}>{s.name}</option>)}</select></Field>
         <Field label="Название товара"><input autoFocus maxLength={300} value={offerForm.title} onChange={(e) => setOfferForm({ ...offerForm, title: e.target.value })} placeholder="ChatGPT Plus 1m CDK" /></Field>
@@ -546,7 +544,6 @@ export default function App() {
         <div className="two-fields"><Field label="Цена, ₽"><input type="number" min="0" step="0.01" value={offerForm.price} onChange={(e) => setOfferForm({ ...offerForm, price: e.target.value })} /></Field><Field label="Остаток"><input type="number" min="0" step="any" value={offerForm.stock} onChange={(e) => setOfferForm({ ...offerForm, stock: e.target.value })} /></Field></div>
         <div className="two-fields"><Field label="Мин. заказ"><input type="number" min="1" value={offerForm.minOrder} onChange={(e) => setOfferForm({ ...offerForm, minOrder: e.target.value })} /></Field><Field label="Макс. заказ"><input type="number" min="1" value={offerForm.maxOrder} onChange={(e) => setOfferForm({ ...offerForm, maxOrder: e.target.value })} /></Field></div>
         <Field label="Описание"><textarea rows="3" maxLength={10000} value={offerForm.description} onChange={(e) => setOfferForm({ ...offerForm, description: e.target.value })} /></Field>
-        <label className="check-card"><input type="checkbox" checked={offerForm.apiAvailable} onChange={(e) => setOfferForm({ ...offerForm, apiAvailable: e.target.checked })} /><span><b>У товара заявлена покупка через API</b><small>Фильтр по пометке, не реальная интеграция.</small></span></label>
         {editId && db.offers.some((offer) => offer.id === editId && (offer.telegramUpdatedAt || offer.sourceUpdatedAt || offer.sourceManaged)) && <>
           <label className="check-card"><input type="checkbox" checked={offerForm.manualPriceOverride} onChange={(e) => setOfferForm({ ...offerForm, manualPriceOverride: e.target.checked })} /><span><b>Закрепить ручную цену</b><small>Отключить автоматическое обновление цены из источника поставщика.</small></span></label>
           <label className="check-card"><input type="checkbox" checked={offerForm.manualStockOverride} onChange={(e) => setOfferForm({ ...offerForm, manualStockOverride: e.target.checked })} /><span><b>Закрепить ручной остаток</b><small>Отключить автоматическое обновление остатка из источника поставщика.</small></span></label>
@@ -601,7 +598,7 @@ export default function App() {
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
     {modal === "filters" && <Modal title="Фильтры" note="Настрой выдачу предложений." onClose={() => setModal("")}>
-      <div className="filter-opts"><label><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> Только в наличии</label><label><input type="checkbox" checked={onlyApi} onChange={(e) => setOnlyApi(e.target.checked)} /> Только API-предложения</label></div>
+      <div className="filter-opts"><label><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> Только в наличии</label></div>
       <div className="form-actions"><button onClick={clearFilters}>Сбросить</button><button className="primary" onClick={() => setModal("")}>Применить</button></div>
     </Modal>}
 
