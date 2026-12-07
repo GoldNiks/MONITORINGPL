@@ -894,7 +894,8 @@ export async function startServer({
     host,
     databaseFile,
     close: async () => {
-      if (monitorTimer) clearInterval(monitorTimer);\n      if (sourceMonitorTimer) clearInterval(sourceMonitorTimer);
+      if (monitorTimer) clearInterval(monitorTimer);
+      if (sourceMonitorTimer) clearInterval(sourceMonitorTimer);
       await telegram.shutdown();
       await new Promise((resolve, reject) => {
         httpServer.close((error) => {
