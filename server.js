@@ -301,6 +301,7 @@ export async function startServer({
     try {
       const target = normalizeSupplierName(username);
       const suppliers = readCurrentDatabase().suppliers.filter((supplier) =>
+        Boolean(supplier.username) &&
         (!target || normalizeSupplierName(supplier.username) === target) &&
         supplier.monitorEnabled !== false
       );
@@ -593,7 +594,7 @@ export async function startServer({
     try {
       const database = readCurrentDatabase();
       res.json({
-        suppliers: database.suppliers.map((supplier) => ({
+        suppliers: database.suppliers.filter((supplier) => Boolean(supplier.username)).map((supplier) => ({
           id: supplier.id,
           name: supplier.name,
           username: supplier.username,
