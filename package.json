@@ -10,7 +10,7 @@
     "dev:desktop": "wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
     "dev": "concurrently -k -n WEB,DESKTOP \"npm:dev:web\" \"npm:dev:desktop\"",
     "build": "vite build",
-    "test": "node scripts/smoke-test.js && node scripts/telegram-parser-test.js && node scripts/telegram-connector-test.js && node scripts/database-merge-test.js && node scripts/source-monitor-test.js",
+    "test": "node scripts/smoke-test.js && node scripts/telegram-parser-test.js && node scripts/telegram-connector-test.js && node scripts/database-merge-test.js && node scripts/source-monitor-test.js && node scripts/source-server-test.js",
     "test:desktop": "node scripts/desktop-smoke.js",
     "dist:win": "npm run build && electron-builder --win --x64 --dir --publish never"
   },
