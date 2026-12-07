@@ -148,20 +148,27 @@ export default function SourcesPanel({
 
   useEffect(() => {
     let active = true;
-    if (!selectedSupplier?.id) {
-      setPriceChanges([]);
-      return () => { active = false; };
-    }
-    fetch("/api/sources/price-changes?" + new URLSearchParams({ supplierId: selectedSupplier.id, limit: "30" }))
-      .then(async (response) => {
+    const loadHistory = async () => {
+      if (!selectedSupplier?.id) {
+        setPriceChanges([]);
+        return;
+      }
+      try {
+        const response = await fetch("/api/sources/price-changes?" + new URLSearchParams({ supplierId: selectedSupplier.id, limit: "30" }));
         const payload = await response.json().catch(() => null);
         if (!response.ok) throw new Error(payload?.error || "Не удалось загрузить историю цен.");
         if (active) setPriceChanges(Array.isArray(payload.changes) ? payload.changes : []);
-      })
-      .catch(() => { if (active) setPriceChanges([]); });
-    return () => { active = false; };
+      } catch {
+        if (active) setPriceChanges([]);
+      }
+    };
+    void loadHistory();
+    const timer = window.setInterval(loadHistory, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [selectedSupplier?.id]);
-
 
   const saveSources = (nextSources) => {
     if (selectedSupplier) onSaveSources(selectedSupplier.id, nextSources);
