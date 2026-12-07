@@ -751,6 +751,22 @@ export async function startServer({
     }
   });
 
+  api.get("/api/sources/price-changes", (req, res) => {
+    try {
+      const supplierId = String(req.query.supplierId || "").trim();
+      if (!supplierId) return res.status(400).json({ error: "Не выбран поставщик." });
+      const database = readCurrentDatabase();
+      const supplier = database.suppliers.find((item) => item.id === supplierId);
+      if (!supplier) return res.status(404).json({ error: "Поставщик не найден." });
+      const historyUsername = supplier.username || ("source_" + String(supplier.id).replace(/[^a-z0-9_]/gi, "_").slice(0, 20));
+      const rawLimit = Number(req.query.limit);
+      const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 30;
+      res.json({ changes: listSupplierPriceChanges.all(historyUsername, historyUsername, limit) });
+    } catch (error) {
+      res.status(500).json({ error: error?.message || "Не удалось получить историю изменения цен." });
+    }
+  });
+
   api.post("/api/sources/scan", async (req, res) => {
     try {
       const supplierId = String(req.body?.supplierId || "").trim();
