@@ -264,6 +264,9 @@ export function createTelegramBusinessConnector({
     try {
       const me = await call("getMe");
       if (!me?.is_bot || !me?.username) throw new Error("Указанный токен не принадлежит Telegram-боту.");
+      if (me.can_connect_to_business === false) {
+        throw new Error("Для этого бота не включён Business Mode. В @BotFather открой настройки бота и включи Business Mode, затем повтори подключение.");
+      }
       const webhook = await call("getWebhookInfo");
       if (webhook?.url) {
         throw new Error("У этого бота уже настроен webhook. Для работы в AI Shop Hub бот должен получать обновления через getUpdates; сначала отключи прежний webhook у этого же бота.");
@@ -306,6 +309,7 @@ export function createTelegramBusinessConnector({
       updateOffset = Math.max(0, Number(saved.updateOffset) || 0);
       account = await call("getMe");
       if (!account?.is_bot || !account?.username) throw new Error("Сохранённый токен больше не принадлежит доступному Telegram-боту.");
+      if (account.can_connect_to_business === false) throw new Error("У бота отключён Business Mode в @BotFather.");
       if (saved.businessConnectionId) {
         try {
           const existing = await call("getBusinessConnection", { business_connection_id: saved.businessConnectionId });
