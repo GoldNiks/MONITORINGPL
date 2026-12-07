@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { validateDatabase } from "./shared/database-schema.js";
 import { createTelegramUserConnector } from "./shared/telegram-user.js";
 import { parseSupplierCatalog } from "./shared/telegram-parser.js";
+import { fetchSupplierSource } from "./shared/source-monitors.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -361,6 +362,181 @@ export async function startServer({
     });
   }, 60_000);
 
+
+  let sourceMonitorBusy = false;
+  let sourceMonitorTimer = null;
+
+  const normalizedProductTitle = (value) => String(value || "")
+    .toLocaleLowerCase("ru-RU")
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .trim();
+
+  const categoryForTitle = (title) => /chatgpt|openai|codex/i.test(title) ? "ChatGPT & Codex"
+    : /claude|anthropic/i.test(title) ? "Claude"
+    : /gemini|google/i.test(title) ? "Gemini & Antigravity"
+    : /perplexity/i.test(title) ? "Perplexity"
+    : /adobe/i.test(title) ? "Adobe"
+    : /apple/i.test(title) ? "Apple"
+    : "Прочее";
+
+  const runSourceMonitor = async ({ force = false, supplierId = "", sourceId = "" } = {}) => {
+    if (sourceMonitorBusy) return { busy: true, scanned: 0, skipped: 0, results: [] };
+    sourceMonitorBusy = true;
+    let scanned = 0;
+    let skipped = 0;
+    const results = [];
+    try {
+      const initial = readCurrentDatabase();
+      const jobs = initial.suppliers.flatMap((supplier) =>
+        (Array.isArray(supplier.sources) ? supplier.sources : [])
+          .filter((source) =>
+            source.enabled !== false &&
+            (!supplierId || supplier.id === supplierId) &&
+            (!sourceId || source.id === sourceId)
+          )
+          .map((source) => ({ supplierId: supplier.id, supplierName: supplier.name, source: { ...source } }))
+      );
+
+      for (const job of jobs) {
+        const intervalMinutes = Math.max(5, Math.min(1440, Number(job.source.intervalMinutes) || 15));
+        const lastChecked = Date.parse(job.source.lastCheckedAt || "");
+        if (!force && Number.isFinite(lastChecked) && Date.now() - lastChecked < intervalMinutes * 60_000) {
+          skipped += 1;
+          continue;
+        }
+
+        const startedAt = new Date().toISOString();
+        try {
+          const result = await fetchSupplierSource(job.source);
+          const timestamp = new Date().toISOString();
+          const database = readCurrentDatabase();
+          const supplier = database.suppliers.find((item) => item.id === job.supplierId);
+          const source = supplier?.sources?.find((item) => item.id === job.source.id);
+          if (!supplier || !source) {
+            results.push({ supplierId: job.supplierId, sourceId: job.source.id, ok: false, error: "Источник был удалён во время проверки." });
+            continue;
+          }
+
+          let updatedProducts = 0;
+          for (const parsed of result.products) {
+            const title = String(parsed.title || "").trim().slice(0, 300);
+            const price = Number(parsed.price);
+            if (!title || !Number.isFinite(price) || price < 0) continue;
+            const key = normalizedProductTitle(title);
+            if (!key) continue;
+
+            const existing = database.offers.find((offer) =>
+              offer.supplierId === supplier.id &&
+              offer.sourceManaged === true &&
+              normalizedProductTitle(offer.title) === key
+            );
+            if (existing) {
+              const previousPrice = Number(existing.price);
+              if (!existing.manualPriceOverride && Number.isFinite(previousPrice) && previousPrice !== price) {
+                const delta = Number((price - previousPrice).toFixed(4));
+                const changePercent = previousPrice === 0 ? 0 : Number(((delta / previousPrice) * 100).toFixed(2));
+                const historyUsername = supplier.username || ("source_" + String(supplier.id).replace(/[^a-z0-9_]/gi, "_").slice(0, 20));
+                insertSupplierPriceChange.run(
+                  historyUsername,
+                  supplier.name,
+                  existing.id,
+                  existing.title,
+                  previousPrice,
+                  price,
+                  delta,
+                  changePercent,
+                  timestamp
+                );
+                pruneSupplierPriceChanges.run();
+              }
+              if (!existing.manualPriceOverride) existing.price = price;
+              if (!existing.manualStockOverride) {
+                if (parsed.stock === null || parsed.stock === undefined) {
+                  existing.stockStatus = "price_only";
+                } else {
+                  existing.stock = parsed.stock;
+                  existing.stockStatus = "verified";
+                }
+              }
+              existing.sourceId = source.id;
+              existing.sourceUpdatedAt = timestamp;
+              existing.description = "Источник: " + source.url + (parsed.rawLine ? "\\n" + parsed.rawLine : "");
+            } else {
+              database.offers.push({
+                id: "src-" + randomUUID(),
+                supplierId: supplier.id,
+                title,
+                category: categoryForTitle(title),
+                subtitle: "Автоматически получено из " + ({
+                  website: "сайта",
+                  "telegram-channel": "публичного Telegram-канала",
+                  rss: "RSS",
+                  json: "JSON API"
+                }[source.type] || "источника"),
+                kind: "Source",
+                price,
+                stock: parsed.stock === null || parsed.stock === undefined ? 0 : parsed.stock,
+                minOrder: 1,
+                maxOrder: 100,
+                description: "Источник: " + source.url + (parsed.rawLine ? "\\n" + parsed.rawLine : ""),
+                apiAvailable: false,
+                sourceManaged: true,
+                sourceId: source.id,
+                sourceUpdatedAt: timestamp,
+                manualPriceOverride: false,
+                manualStockOverride: false,
+                stockStatus: parsed.stock === null || parsed.stock === undefined ? "price_only" : "verified"
+              });
+            }
+            updatedProducts += 1;
+          }
+
+          source.lastCheckedAt = timestamp;
+          source.lastStatus = result.products.length
+            ? "Получено товаров: " + result.products.length
+            : "Источник доступен, товары не распознаны";
+          source.lastParsedCount = result.products.length;
+          source.lastError = "";
+          source.lastResponseType = result.responseType.slice(0, 120);
+          source.lastBytes = result.bytes;
+          supplier.lastSourceScanAt = timestamp;
+          persistCurrentDatabase(database);
+          scanned += 1;
+          results.push({
+            supplierId: supplier.id,
+            sourceId: source.id,
+            ok: true,
+            products: result.products.length,
+            updated: updatedProducts
+          });
+        } catch (error) {
+          const message = String(error?.message || "Не удалось проверить источник.").slice(0, 500);
+          const database = readCurrentDatabase();
+          const supplier = database.suppliers.find((item) => item.id === job.supplierId);
+          const source = supplier?.sources?.find((item) => item.id === job.source.id);
+          if (source) {
+            source.lastCheckedAt = startedAt;
+            source.lastStatus = "Ошибка проверки";
+            source.lastError = message;
+            persistCurrentDatabase(database);
+          }
+          results.push({ supplierId: job.supplierId, sourceId: job.source.id, ok: false, error: message });
+        }
+        await sleep(900);
+      }
+      return { busy: false, scanned, skipped, results };
+    } finally {
+      sourceMonitorBusy = false;
+    }
+  };
+
+  sourceMonitorTimer = setInterval(() => {
+    if (sourceMonitorBusy) return;
+    void runSourceMonitor({ force: false }).catch((error) => {
+      console.error("Automatic public supplier source monitoring failed:", error?.message || error);
+    });
+  }, 60_000);
+
   const api = express();
   let boundPort = port;
   api.disable("x-powered-by");
@@ -554,6 +730,42 @@ export async function startServer({
     }
   });
 
+
+  api.get("/api/sources/status", (_req, res) => {
+    try {
+      const database = readCurrentDatabase();
+      res.json({
+        suppliers: database.suppliers.map((supplier) => ({
+          id: supplier.id,
+          name: supplier.name,
+          sources: (Array.isArray(supplier.sources) ? supplier.sources : []).map((source) => ({
+            ...source,
+            lastError: source.lastError || "",
+            lastStatus: source.lastStatus || "Ожидает проверки"
+          }))
+        }))
+      });
+    } catch (error) {
+      res.status(500).json({ error: error?.message || "Не удалось получить состояние источников." });
+    }
+  });
+
+  api.post("/api/sources/scan", async (req, res) => {
+    try {
+      const supplierId = String(req.body?.supplierId || "").trim();
+      const sourceId = String(req.body?.sourceId || "").trim();
+      if (!supplierId || !sourceId) return res.status(400).json({ error: "Не выбран поставщик или источник." });
+      const database = readCurrentDatabase();
+      const supplier = database.suppliers.find((item) => item.id === supplierId);
+      const source = supplier?.sources?.find((item) => item.id === sourceId);
+      if (!source) return res.status(404).json({ error: "Источник не найден." });
+      const result = await runSourceMonitor({ force: true, supplierId, sourceId });
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      res.status(400).json({ error: error?.message || "Не удалось проверить источник." });
+    }
+  });
+
   api.get("/api/health", (_req, res) => {
     const row = readState.get();
     if (!row) return res.status(503).json({ ok: false, error: "Database state is missing" });
@@ -665,7 +877,7 @@ export async function startServer({
     host,
     databaseFile,
     close: async () => {
-      if (monitorTimer) clearInterval(monitorTimer);
+      if (monitorTimer) clearInterval(monitorTimer);\n      if (sourceMonitorTimer) clearInterval(sourceMonitorTimer);
       await telegram.shutdown();
       await new Promise((resolve, reject) => {
         httpServer.close((error) => {
