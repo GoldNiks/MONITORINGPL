@@ -348,7 +348,8 @@ export default function App() {
     setModal("supplier");
   };
 
-  const openOffer = (offer = null) => {
+  const openOffer = (offer) => {
+    if (!offer) return toastMsg("Товары добавляются автоматически из каталога поставщика. Ручное создание отключено.");
     if (!db.suppliers.length) { toastMsg("Сначала добавь поставщика."); setModal("supplier"); setEditId(null); return; }
     setEditId(offer?.id || null);
     setOfferForm(offer ? {
@@ -368,6 +369,7 @@ export default function App() {
 
   const saveOffer = (e) => {
     e.preventDefault();
+    if (!editId) return toastMsg("Товары появляются автоматически после получения каталога поставщика.");
     const price = Number(String(offerForm.price).replace(",", "."));
     const stock = Number(offerForm.stock);
     const minOrder = Number(offerForm.minOrder);
@@ -440,7 +442,7 @@ export default function App() {
 
   return <div className="app" data-database-ready={databaseReady ? "true" : "false"}>
     <header className="top-header">
-      <div className="brand"><div className="brand-icon"><Layers3 size={18} /></div><div><strong>AI Shop Hub</strong><small>SUPPLIER CATALOG</small></div></div>
+      <div className="brand"><div className="brand-icon"><Layers3 size={18} /></div><div><strong>AI Shop Hub</strong><small>AUTOMATIC SUPPLIER MONITORING</small></div></div>
       <div className="global-search"><Search size={15} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по каталогу (RU/EN, cloud, 7d, Ultra)..." /><kbd>Ctrl+K</kbd></div>
       <div className="top-actions">
         <span className="currency-pill">₽</span>
@@ -566,7 +568,7 @@ export default function App() {
     </Modal>}
 
     {modal === "tools" && <Modal title="Инструменты" note="Резервное копирование локальной базы." onClose={() => setModal("")}>
-      <div className="tool-buttons"><button onClick={exportData}><Download size={16} /><span><b>Экспортировать каталог</b><small>Сохранить магазины, товары и заявки в JSON.</small></span></button><button onClick={() => fileRef.current?.click()}><Upload size={16} /><span><b>Импортировать каталог</b><small>Восстановить данные из JSON-файла.</small></span></button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importData} /></div>
+      <div className="tool-buttons"><button onClick={exportData}><Download size={16} /><span><b>Экспортировать каталог</b><small>Сохранить поставщиков, источники, товары и историю в JSON.</small></span></button><button onClick={() => fileRef.current?.click()}><Upload size={16} /><span><b>Импортировать каталог</b><small>Восстановить данные из JSON-файла.</small></span></button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importData} /></div>
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
 
@@ -578,60 +580,6 @@ export default function App() {
             ...current,
             suppliers: current.suppliers.map((supplier) => supplier.id === supplierId ? { ...supplier, sources } : supplier)
           }));
-        }}
-        onImportProducts={(supplierId, products, fileName) => {
-          const timestamp = new Date().toISOString();
-          setDb((current) => {
-            const offers = [...current.offers];
-            for (const product of products) {
-              const title = String(product.title || "").trim().slice(0, 300);
-              const normalizedTitle = title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-              if (!normalizedTitle || !Number.isFinite(Number(product.price)) || Number(product.price) < 0) continue;
-              const existing = offers.find((offer) =>
-                offer.supplierId === supplierId &&
-                offer.sourceManaged === true &&
-                offer.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim() === normalizedTitle
-              );
-              const stockKnown = product.stock !== null && product.stock !== undefined && Number.isFinite(Number(product.stock));
-              if (existing) {
-                if (!existing.manualPriceOverride) existing.price = Number(product.price);
-                if (!existing.manualStockOverride && stockKnown) existing.stock = Number(product.stock);
-                if (!existing.manualStockOverride) existing.stockStatus = stockKnown ? "verified" : "price_only";
-                existing.sourceId = "file-import:" + supplierId;
-                existing.sourceUpdatedAt = timestamp;
-                existing.description = "Импортировано из " + fileName;
-              } else {
-                offers.push({
-                  id: "file-" + crypto.randomUUID(),
-                  supplierId,
-                  title,
-                  category: /chatgpt|openai|codex/i.test(title) ? "ChatGPT & Codex"
-                    : /claude|anthropic/i.test(title) ? "Claude"
-                    : /gemini|google/i.test(title) ? "Gemini & Antigravity"
-                    : /perplexity/i.test(title) ? "Perplexity"
-                    : /adobe/i.test(title) ? "Adobe"
-                    : /apple/i.test(title) ? "Apple"
-                    : "Прочее",
-                  subtitle: "Импортированный прайс",
-                  kind: "Source",
-                  price: Number(product.price),
-                  stock: stockKnown ? Number(product.stock) : 0,
-                  minOrder: 1,
-                  maxOrder: 100,
-                  description: "Импортировано из " + fileName,
-                  apiAvailable: false,
-                  sourceManaged: true,
-                  sourceId: "file-import:" + supplierId,
-                  sourceUpdatedAt: timestamp,
-                  manualPriceOverride: false,
-                  manualStockOverride: false,
-                  stockStatus: stockKnown ? "verified" : "price_only"
-                });
-              }
-            }
-            return { ...current, sampleData: false, offers };
-          });
-          toastMsg("Прайс импортирован. Каталог обновится автоматически.");
         }}
         onRefreshDatabase={async () => {
           const response = await fetch("/api/database");
