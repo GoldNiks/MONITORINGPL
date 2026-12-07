@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
 import { mergeDatabaseSnapshots } from "../shared/database-merge.js";
-import TelegramPanel from "./TelegramPanel.jsx";\nimport SourcesPanel from "./SourcesPanel.jsx";
+import TelegramPanel from "./TelegramPanel.jsx";
+import SourcesPanel from "./SourcesPanel.jsx";
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Download,
   ExternalLink, FileJson, Filter, Globe2, KeyRound, Layers3, MoreHorizontal,
@@ -271,7 +272,8 @@ export default function App() {
       const searchOk = !text || [o.title, o.category, o.subtitle, o.kind, shop?.name, shop?.username].filter(Boolean).join(" ").toLowerCase().includes(text);
       const supplierOk = activeSupplier === "all" || o.supplierId === activeSupplier;
       const categoryOk = activeCategory === "Все" || o.category === activeCategory;
-      const stockUnknown = ["unknown", "price_only"].includes(o.stockStatus);\n      const stockOk = !onlyStock || hasPurchasableStock(o) || stockUnknown;
+      const stockUnknown = ["unknown", "price_only"].includes(o.stockStatus);
+      const stockOk = !onlyStock || hasPurchasableStock(o) || stockUnknown;
       const apiOk = !onlyApi || (o.apiAvailable && shop?.apiEnabled);
       return searchOk && supplierOk && categoryOk && stockOk && apiOk;
     }).sort((a, b) => ascending ? Number(a.price) - Number(b.price) : Number(b.price) - Number(a.price));
@@ -467,7 +469,8 @@ export default function App() {
       <div className="global-search"><Search size={15} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по каталогу (RU/EN, cloud, 7d, Ultra)..." /><kbd>Ctrl+K</kbd></div>
       <div className="top-actions">
         <span className="currency-pill">₽</span>
-        <button onClick={() => setModal("sources")}><Globe2 size={13} /> Источники</button>\n        <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
+        <button onClick={() => setModal("sources")}><Globe2 size={13} /> Источники</button>
+        <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
         <button onClick={() => setModal("receipts")}><FileJson size={13} /> Заявки <small>{db.purchases.length}</small></button>
         <button onClick={() => setModal("keys")}><KeyRound size={13} /> Ключи</button>
         <button onClick={() => fetch("/api/health").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then(() => { setCanWriteDatabase(true); setDatabaseMode("SQLite"); toastMsg("SQLite доступна. Локальная копия будет синхронизирована."); }).catch(() => toastMsg("Локальный сервер базы недоступен."))}><RefreshCw size={13} /> Проверить БД</button>
