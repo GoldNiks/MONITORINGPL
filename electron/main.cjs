@@ -332,13 +332,31 @@ if (!gotSingleInstanceLock) {
         }
       };
 
+      const telegramBusinessFile = path.join(telegramSecretsDirectory, "telegram-business-bot.bin");
+      const telegramBusinessStore = {
+        load: () => {
+          if (!fs.existsSync(telegramBusinessFile)) return null;
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram Business-бота.");
+          return safeStorage.decryptString(fs.readFileSync(telegramBusinessFile));
+        },
+        save: (value) => {
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram Business-бота.");
+          fs.mkdirSync(telegramSecretsDirectory, { recursive: true });
+          fs.writeFileSync(telegramBusinessFile, safeStorage.encryptString(String(value)));
+        },
+        clear: () => {
+          fs.rmSync(telegramBusinessFile, { force: true });
+        }
+      };
+
       const { startServer } = await import("../server.js");
       apiServer = await startServer({
         host: "127.0.0.1",
         port: app.isPackaged ? PACKAGED_API_PORT : 3001,
         databaseFile,
         serveStatic: app.isPackaged,
-        telegramAccountStore
+        telegramAccountStore,
+        telegramBusinessStore
       });
       log("Local API started", { host: apiServer.host, port: apiServer.port });
 
