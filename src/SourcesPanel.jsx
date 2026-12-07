@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Check, Clock3, FileUp, Globe2, LoaderCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, Clock3, Globe2, LoaderCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 const SOURCE_TYPES = [
   { value: "website", label: "Сайт магазина", hint: "Публичная страница каталога" },
@@ -126,7 +126,6 @@ async function parseImportFile(file) {
 export default function SourcesPanel({
   suppliers = [],
   onSaveSources = () => {},
-  onImportProducts = () => {},
   onRefreshDatabase = async () => {}
 }) {
   const [supplierId, setSupplierId] = useState(suppliers[0]?.id || "");
@@ -135,10 +134,8 @@ export default function SourcesPanel({
   const [intervalMinutes, setIntervalMinutes] = useState("15");
   const [busyId, setBusyId] = useState("");
   const [message, setMessage] = useState("");
-  const [importBusy, setImportBusy] = useState(false);
   const [intervalDrafts, setIntervalDrafts] = useState({});
   const [priceChanges, setPriceChanges] = useState([]);
-  const fileRef = useRef(null);
 
   const selectedSupplier = useMemo(
     () => suppliers.find((supplier) => supplier.id === supplierId) || suppliers[0] || null,
@@ -245,23 +242,6 @@ export default function SourcesPanel({
     setIntervalDrafts((current) => ({ ...current, [source.id]: String(interval) }));
   };
 
-  const importFile = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file || !selectedSupplier) return;
-    setImportBusy(true);
-    setMessage("");
-    try {
-      const products = await parseImportFile(file);
-      onImportProducts(selectedSupplier.id, products, file.name);
-      setMessage("Импортировано товаров: " + products.length + ".");
-    } catch (error) {
-      setMessage(error?.message || "Не удалось импортировать прайс.");
-    } finally {
-      setImportBusy(false);
-      event.target.value = "";
-    }
-  };
-
   return <div className="sources-panel">
     <div className="sources-intro">
       <Globe2 size={17} />
@@ -272,10 +252,7 @@ export default function SourcesPanel({
       <label><span>Поставщик</span><select value={selectedSupplier?.id || ""} onChange={(event) => setSupplierId(event.target.value)} disabled={!suppliers.length}>
         {!suppliers.length ? <option value="">Нет поставщиков</option> : suppliers.map((supplier) => <option value={supplier.id} key={supplier.id}>{supplier.name}</option>)}
       </select></label>
-      <button type="button" onClick={() => fileRef.current?.click()} disabled={!selectedSupplier || importBusy}>
-        {importBusy ? <LoaderCircle size={13} className="telegram-spin" /> : <FileUp size={13} />} Импорт CSV / JSON
-      </button>
-      <input ref={fileRef} type="file" accept=".csv,.json,text/csv,application/json" hidden onChange={importFile} />
+      <span className="sources-auto-note"><RefreshCw size={12} /> Автопроверка включённых источников</span>
     </div>
 
     <form className="sources-add-form" onSubmit={addSource}>
@@ -309,7 +286,7 @@ export default function SourcesPanel({
           </div>
         </article>;
       })}
-    </div> : <div className="sources-empty"><Globe2 size={21} /><b>Источники ещё не добавлены</b><span>Добавь публичный адрес или загрузи прайс CSV/JSON.</span></div>}
+    </div> : <div className="sources-empty"><Globe2 size={21} /><b>Источники ещё не добавлены</b><span>Добавь публичный адрес. Приложение само проверит его по расписанию.</span></div>}
 
     {!!priceChanges.length && <div className="sources-list sources-price-history">
       <div className="sources-list-head"><b>История изменения цен</b><span>{priceChanges.length}</span></div>

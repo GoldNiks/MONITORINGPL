@@ -10,7 +10,7 @@
 .workspace{display:grid;grid-template-columns:190px minmax(400px,1fr) 286px;min-height:0;flex:1}
 .supplier-sidebar{display:flex;flex-direction:column;min-width:0;padding:17px 9px 0;background:#0d0d10;border-right:1px solid #232329}.side-head{display:flex;align-items:center;justify-content:space-between;padding:0 7px 8px;color:#b8b8c0;font-size:10px}.side-head button{color:#a5a5ae;border:0;background:transparent;font-size:8px}.all-platforms{width:100%;display:flex;align-items:center;gap:8px;padding:8px 7px;color:#aaaab2;background:transparent;border:1px solid transparent;border-radius:6px;text-align:left;font-size:9px}.all-platforms.selected{color:#efedf4;background:#1a1920;border-color:#302d38}.all-platforms strong{margin-left:auto;color:#a8a8b0;font-size:9px;font-weight:500}.wallet-row{display:flex;justify-content:space-between;align-items:center;padding:12px 8px 13px;border-bottom:1px solid #202026}.wallet-row span{display:flex;align-items:center;gap:7px;color:#aaaab2;font-size:9px}.wallet-row strong{color:#e4e4e8;font-size:10px}
 .supplier-list{overflow-y:auto;padding:8px 0}.supplier-row{display:flex;align-items:center;gap:0;margin:1px 0;border:1px solid transparent;border-radius:7px}.supplier-row.selected{background:#1b1922;border-color:#393044}.supplier-main{min-width:0;flex:1;display:flex;align-items:center;gap:7px;padding:6px 5px;text-align:left;border:0;color:#c1c1c8;background:transparent}.supplier-avatar,.seller-avatar{flex:0 0 auto;display:grid;place-items:center;width:21px;height:21px;border-radius:50%;color:#e9d8ff;background:linear-gradient(145deg,#684f8c,#312640);font-size:8px;font-weight:700}.supplier-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}.supplier-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c3c3ca;font-size:9px;font-weight:500}.supplier-copy small{color:#81818b;font-size:8px}.supplier-count{color:#83838d;font-size:8px}.supplier-more{display:none;width:22px;height:26px;place-items:center;color:#75757e;border:0;background:transparent}.supplier-row:hover .supplier-more{display:grid}.supplier-more:hover{color:white}.add-supplier{display:inline-flex;align-items:center;gap:7px;padding:9px 7px;color:#a9a0bb;border:0;border-top:1px solid #202026;background:transparent;text-align:left;font-size:9px}.add-supplier:hover{color:white}.side-bottom{display:flex;align-items:center;gap:7px;margin-top:auto;padding:11px 6px;border-top:1px solid #202026;color:#bcbcc3;font-size:8px}.save-dot{width:6px;height:6px;border-radius:50%;background:#3cc18d;box-shadow:0 0 7px #3cc18d}
-.catalog{display:flex;flex-direction:column;min-width:0;background:#0a0a0d}.catalog-head{position:sticky;top:0;z-index:3;min-height:43px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #222226;background:#0d0d11}.column-head{min-width:0;flex:1;display:grid;grid-template-columns:minmax(180px,1.6fr) minmax(118px,1fr) 94px 65px;align-items:center;gap:8px;color:#898992;font-size:9px}.column-head button{width:max-content;display:flex;align-items:center;gap:5px;color:#c0c0c7;border:0;background:transparent;font-size:9px}.add-offer{display:flex;align-items:center;gap:5px;color:#ccc2e3;background:#221d2c;border:1px solid #3b314e;border-radius:5px;padding:6px 8px;font-size:8px;white-space:nowrap}.add-offer:hover{background:#30263e}
+.catalog{display:flex;flex-direction:column;min-width:0;background:#0a0a0d}.catalog-head{position:sticky;top:0;z-index:3;min-height:43px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #222226;background:#0d0d11}.column-head{min-width:0;flex:1;display:grid;grid-template-columns:minmax(180px,1.6fr) minmax(118px,1fr) 94px 65px;align-items:center;gap:8px;color:#898992;font-size:9px}.column-head button{width:max-content;display:flex;align-items:center;gap:5px;color:#c0c0c7;border:0;background:transparent;font-size:9px}.catalog-auto-label{display:inline-flex;align-items:center;gap:6px;padding:5px 8px;color:#8f899b;border:1px solid #292530;border-radius:5px;background:#15131a;font-size:8px;white-space:nowrap}.catalog-auto-label svg{color:#8f79b7}
 .sample-warning{display:flex;align-items:center;gap:7px;padding:8px 12px;color:#cfb17d;border-bottom:1px solid #3b3020;background:#1b160f;font-size:8px}.sample-warning span{flex:1;min-width:0}.sample-warning button{color:#e3c18b;background:transparent;border:0;font-size:8px;text-decoration:underline;white-space:nowrap}
 .groups{padding:7px 9px 12px;overflow-y:auto}.offer-group{margin-bottom:7px;border:1px solid #19191f;border-radius:8px;overflow:hidden;background:#101014}.group-head{width:100%;display:flex;align-items:center;gap:8px;min-height:34px;padding:0 9px;color:#a9a9b1;background:#17171c;border:0;text-align:left}.group-head>svg{color:#777781;transition:transform .15s}.group-head>svg.rotated{transform:rotate(-90deg)}.group-logo{width:17px;height:17px;display:grid;place-items:center;border-radius:5px;color:#eee;background:#282830;font-size:10px}.group-logo.claude{color:#f0a77e;background:#30241e}.group-logo.gemini{color:#8cc9f2;background:#1c2b33}.group-logo.chatgpt{color:#9bd6bb;background:#1c2d27}.group-head strong{flex:0 0 auto;color:#d0d0d6;font-size:10px;font-weight:600}.group-head small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#767680;font-size:8px}.min-price{margin-left:auto;color:#3cc18d;font-size:9px;white-space:nowrap;font-weight:600}.group-count{color:#8c8c95;font-size:8px;white-space:nowrap}
 .offer-row{width:100%;display:grid;grid-template-columns:minmax(180px,1.6fr) minmax(118px,1fr) 94px 65px;align-items:center;gap:8px;min-height:48px;padding:5px 9px;border:0;border-top:1px solid #1b1b20;background:#101014;color:#d5d5da;text-align:left}.offer-row:hover{background:#17161c}.offer-row.selected{background:#1c1922;box-shadow:inset 2px 0 #9c7bea}.offer-product{min-width:0;display:flex;align-items:center;gap:9px}.offer-logo{width:23px;height:23px;display:grid;place-items:center;flex:0 0 auto;border:1px solid #303038;border-radius:7px;background:#202027;color:#e5e5eb;font-size:12px}.offer-product>span:last-child{min-width:0;display:flex;flex-direction:column;gap:3px}.offer-product strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#dedee4;font-size:9px;font-weight:600}.offer-product small{color:#7d7d87;font-size:8px}.offer-supplier{min-width:0;display:flex;align-items:center;gap:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#93939c;font-size:8px}.offer-supplier i{flex:0 0 auto;width:15px;height:15px;display:grid;place-items:center;border-radius:50%;color:#e5d7ff;background:#4a3a60;font-style:normal;font-size:7px}.bolt{flex:0 0 auto;color:#36bd8a;fill:rgba(54,189,138,.12)}.offer-price{color:#dedee5;font-size:9px;font-weight:700;text-align:right;white-space:nowrap}.offer-price.green{color:#40c58f}.offer-stock{color:#b7b7bf;text-align:right;font-size:9px}.offer-stock.low{color:#d8a36a}.catalog-foot{display:flex;justify-content:space-between;margin-top:auto;padding:8px 13px;border-top:1px solid #202026;color:#6f6f78;font-size:8px}.empty-catalog{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:40px 20px;text-align:center;color:#777781}.empty-catalog strong{margin-top:12px;color:#d6d6dc;font-size:12px}.empty-catalog span{max-width:340px;margin-top:7px;color:#85858e;font-size:9px;line-height:1.6}.empty-catalog button{margin-top:16px;padding:8px 12px;color:#fff;border:1px solid #7b5ac2;border-radius:6px;background:#6447a7;font-size:9px}
@@ -21,7 +21,7 @@
 @media(min-width:1500px){.workspace{grid-template-columns:205px minmax(500px,1fr) 310px}.top-header{height:52px}.offer-row{min-height:54px}}
 @media(max-width:1120px){.workspace{grid-template-columns:170px minmax(380px,1fr) 260px}.brand{width:160px;flex-basis:160px}.top-header{gap:9px;padding:0 9px}.top-actions button{padding:0 5px}.category-toolbar{padding:0 8px}.column-head,.offer-row{grid-template-columns:minmax(150px,1.5fr) minmax(95px,.9fr) 77px 50px}}
 @media(max-width:850px){.workspace{grid-template-columns:58px minmax(0,1fr)}.supplier-sidebar{padding:12px 5px 0}.side-head,.all-platforms span:not(.platform-icon),.all-platforms strong,.wallet-row,.supplier-copy,.supplier-count,.supplier-more,.add-supplier,.side-bottom{display:none}.all-platforms{justify-content:center;padding:8px 0}.supplier-row{justify-content:center}.supplier-main{justify-content:center;padding:6px 0}.details{position:fixed;z-index:15;right:0;top:90px;bottom:26px;width:275px;box-shadow:-15px 0 35px rgba(0,0,0,.4);transform:translateX(100%);transition:transform .2s}.details:focus-within,.details:hover{transform:translateX(0)}.column-head,.offer-row{grid-template-columns:minmax(170px,1.6fr) minmax(95px,1fr) 75px 48px}.top-actions button:not(:last-child){display:none}.brand{width:138px;flex-basis:138px}}
-@media(max-width:580px){.top-header{height:auto;min-height:48px;flex-wrap:wrap;padding:8px}.brand{flex:1 1 115px}.global-search{order:3;flex-basis:100%;max-width:none}.category-toolbar{align-items:flex-start;flex-direction:column;padding:6px 8px;gap:4px}.category-scroll{width:100%}.toggles{width:100%;justify-content:flex-end}.workspace{grid-template-columns:47px minmax(0,1fr)}.catalog-head{padding:0 6px}.column-head{grid-template-columns:minmax(130px,1fr) 70px 58px}.column-head span:nth-child(2){display:none}.offer-row{grid-template-columns:minmax(130px,1fr) 70px 58px;padding:5px 6px}.offer-supplier{display:none}.group-head small{display:none}.group-head>strong{flex:1}.add-offer{font-size:0;padding:6px 7px}.sample-warning{align-items:flex-start;line-height:1.4}.sample-warning button{max-width:70px;white-space:normal}.details{top:110px;width:min(88vw,290px)}.statusbar{gap:8px;font-size:7px}.statusbar>span:nth-child(3){display:none}.two-fields{grid-template-columns:1fr}}
+@media(max-width:580px){.top-header{height:auto;min-height:48px;flex-wrap:wrap;padding:8px}.brand{flex:1 1 115px}.global-search{order:3;flex-basis:100%;max-width:none}.category-toolbar{align-items:flex-start;flex-direction:column;padding:6px 8px;gap:4px}.category-scroll{width:100%}.toggles{width:100%;justify-content:flex-end}.workspace{grid-template-columns:47px minmax(0,1fr)}.catalog-head{padding:0 6px}.column-head{grid-template-columns:minmax(130px,1fr) 70px 58px}.column-head span:nth-child(2){display:none}.offer-row{grid-template-columns:minmax(130px,1fr) 70px 58px;padding:5px 6px}.offer-supplier{display:none}.group-head small{display:none}.group-head>strong{flex:1}.catalog-auto-label{font-size:7px;padding:5px 6px}.sample-warning{align-items:flex-start;line-height:1.4}.sample-warning button{max-width:70px;white-space:normal}.details{top:110px;width:min(88vw,290px)}.statusbar{gap:8px;font-size:7px}.statusbar>span:nth-child(3){display:none}.two-fields{grid-template-columns:1fr}}
 
 
 .telegram-panel{display:flex;flex-direction:column;gap:11px;min-width:0}
@@ -198,3 +198,84 @@
 .sources-price-change strong{font-size:8px;text-align:right}
 .sources-price-change strong.increase{color:#ed9d9d}
 .sources-price-change strong.decrease{color:#79c99d}
+
+
+/* Automatic supplier catalogue and Telegram Business setup */
+.sources-auto-note{display:inline-flex;align-items:center;gap:6px;color:#8e8798;font-size:8px;white-space:nowrap}
+.sources-auto-note svg{color:#987cbd}
+.telegram-business-panel{display:flex;flex-direction:column;gap:11px;min-width:0}
+.telegram-business-panel .telegram-connect-card,
+.telegram-business-panel .telegram-monitor-card,
+.telegram-business-panel .telegram-chat-card,
+.telegram-business-panel .telegram-history-card{border:1px solid #2b2b33;border-radius:8px;background:#101014;overflow:hidden}
+.telegram-business-panel .telegram-connect-head{display:flex;align-items:center;gap:9px;padding:11px}
+.telegram-business-panel .telegram-connect-head>div{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.telegram-business-panel .telegram-connect-head b{color:#e1e1e7;font-size:10px}
+.telegram-business-panel .telegram-connect-head small{color:#85858e;font-size:8px;overflow-wrap:anywhere}
+.telegram-business-panel .telegram-login-form{display:flex;flex-direction:column;gap:9px;padding:0 11px 11px}
+.telegram-business-panel .telegram-login-form .field input{height:34px}
+.telegram-business-panel .telegram-login-info{display:flex;align-items:flex-start;gap:8px;padding:9px;color:#b9a2e8;border:1px solid #3a304a;border-radius:6px;background:#1a1622;font-size:8px;line-height:1.55}
+.telegram-business-panel .telegram-login-info svg{flex:0 0 auto;margin-top:1px}
+.telegram-business-panel .telegram-login-info a{color:#d8c6ff;text-decoration:underline}
+.telegram-business-panel .telegram-login-form button,
+.telegram-business-panel .telegram-connected-actions button,
+.telegram-business-panel .telegram-section-head button,
+.telegram-business-panel .telegram-supplier-settings button,
+.telegram-business-panel .telegram-compose button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:31px;padding:0 10px;color:#eee8fa;border:1px solid #7454ad;border-radius:6px;background:#604394;font-size:8px;white-space:nowrap}
+.telegram-business-panel button:disabled{opacity:.42;cursor:not-allowed}
+.telegram-business-panel .telegram-login-form .form-actions{margin-top:0}
+.telegram-business-panel .telegram-connected-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 11px 11px}
+.telegram-business-panel .telegram-connected-actions .telegram-login-info{flex:1}
+.telegram-business-panel .telegram-connected-actions button{color:#dfa4a4;border-color:#4a3030;background:#211617}
+.telegram-business-setup{margin:0 11px 11px;padding:10px;border:1px solid #413623;border-radius:7px;background:#1d1912;color:#d7c49b;font-size:8px;line-height:1.55}
+.telegram-business-setup>b{color:#eddbb6;font-size:9px}
+.telegram-business-setup ol{margin:8px 0;padding-left:17px}
+.telegram-business-setup li{margin:5px 0}
+.telegram-business-setup a{color:#e9d4ff;text-decoration:underline}
+.telegram-business-setup small{display:block;color:#a99b80;font-size:7px;line-height:1.55}
+.telegram-business-panel .telegram-error{display:flex;align-items:flex-start;gap:7px;padding:8px;color:#e0a1a1;border:1px solid #4a3030;border-radius:6px;background:#211515;font-size:8px;line-height:1.5;overflow-wrap:anywhere}
+.telegram-business-panel .telegram-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border-bottom:1px solid #282830}
+.telegram-business-panel .telegram-section-head>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.telegram-business-panel .telegram-section-head b{display:flex;align-items:center;gap:6px;color:#e1e1e7;font-size:10px}
+.telegram-business-panel .telegram-section-head small{color:#85858e;font-size:8px;line-height:1.45}
+.telegram-business-panel .telegram-section-head select{height:30px;max-width:205px;min-width:125px;padding:0 7px;color:#e7e2ee;border:1px solid #39343f;border-radius:5px;background:#151319;color-scheme:dark;font-size:8px}
+.telegram-business-panel .telegram-run-status{display:flex;align-items:center;gap:6px;padding:8px 10px;color:#9bd4b2;border-bottom:1px solid #24242a;background:#132019;font-size:8px}
+.telegram-business-panel .telegram-supplier-list{display:flex;flex-direction:column;max-height:270px;overflow:auto}
+.telegram-business-panel .telegram-supplier-config{padding:10px;border-bottom:1px solid #24242a}
+.telegram-business-panel .telegram-supplier-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.telegram-business-panel .telegram-supplier-title label{display:flex;align-items:center;gap:6px;min-width:0}
+.telegram-business-panel .telegram-supplier-title input{accent-color:#9875df}
+.telegram-business-panel .telegram-supplier-title b{color:#dfdfe5;font-size:9px}
+.telegram-business-panel .telegram-supplier-title>span{color:#c6a36e;font-size:8px;text-align:right}
+.telegram-business-panel .telegram-supplier-title>span.online{color:#77c99a}
+.telegram-business-panel .telegram-supplier-title>span.fault,
+.telegram-business-panel .fault{color:#e39a9a}
+.telegram-business-panel .telegram-supplier-settings{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(70px,.8fr) 78px auto;align-items:end;gap:6px;margin-top:8px}
+.telegram-business-panel .telegram-supplier-settings label{min-width:0;display:flex;flex-direction:column;gap:4px;color:#85858e;font-size:7px}
+.telegram-business-panel .telegram-supplier-settings input{width:100%;height:28px;min-width:0;padding:0 6px;color:#e5e5ea;border:1px solid #34343c;border-radius:5px;background:#0b0b0f;font-size:8px}
+.telegram-business-panel .telegram-supplier-settings button{min-height:28px;padding:0 7px;font-size:7px}
+.telegram-business-panel .telegram-supplier-config>small{display:flex;align-items:center;gap:4px;margin-top:7px;color:#777781;font-size:7px}
+.telegram-business-panel .telegram-chat-card .telegram-section-head{padding-bottom:8px}
+.telegram-business-panel .telegram-messages{display:flex;flex-direction:column;gap:7px;min-height:110px;max-height:230px;overflow:auto;padding:10px}
+.telegram-business-panel .telegram-message{max-width:90%;padding:7px 8px;border:1px solid #2e2e36;border-radius:7px;background:#19191f}
+.telegram-business-panel .telegram-message.incoming{align-self:flex-start}
+.telegram-business-panel .telegram-message.outgoing{align-self:flex-end;border-color:#443653;background:#211c2b}
+.telegram-business-panel .telegram-message>small{display:block;margin-bottom:5px;color:#85808e;font-size:7px}
+.telegram-business-panel .telegram-message>div:not(.telegram-message-buttons){color:#d7d7de;font-size:9px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.telegram-business-panel .telegram-message-buttons{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;padding-top:7px;border-top:1px solid #34313a}
+.telegram-business-panel .telegram-message-buttons button{display:inline-flex;align-items:center;gap:4px;min-height:27px;padding:4px 8px;color:#d9c9f8;border:1px solid #514267;border-radius:5px;background:#211a2c;font-size:8px}
+.telegram-business-panel .telegram-message-buttons button:disabled{opacity:.4}
+.telegram-business-panel .telegram-compose{display:flex;gap:7px;padding:0 10px 10px}
+.telegram-business-panel .telegram-compose input{height:34px;min-width:0;flex:1;padding:0 9px;color:#e8e8ed;border:1px solid #34343c;border-radius:6px;background:#0b0b0f;font-size:9px}
+.telegram-business-panel .telegram-history-card .telegram-section-head{border-bottom:1px solid #282830}
+.telegram-business-panel .telegram-price-change{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-bottom:1px solid #242129}
+.telegram-business-panel .telegram-price-change:last-child{border-bottom:0}
+.telegram-business-panel .telegram-price-change>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.telegram-business-panel .telegram-price-change b{color:#ded9e7;font-size:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.telegram-business-panel .telegram-price-change small{color:#797582;font-size:7px}
+.telegram-business-panel .telegram-price-change span{color:#aca6b7;font-size:8px;white-space:nowrap}
+.telegram-business-panel .telegram-price-change strong{font-size:8px}
+.telegram-business-panel .telegram-price-change strong.increase{color:#ed9d9d}
+.telegram-business-panel .telegram-price-change strong.decrease{color:#79c99d}
+.telegram-business-panel .empty-modal{padding:18px 12px;color:#888891;text-align:center;font-size:8px;line-height:1.5}
+@media(max-width:700px){.telegram-business-panel .telegram-section-head{align-items:flex-start;flex-direction:column}.telegram-business-panel .telegram-supplier-settings{grid-template-columns:1fr 1fr}.telegram-business-panel .telegram-supplier-settings button{min-height:29px}}

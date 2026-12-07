@@ -72,8 +72,7 @@ async function runUiFunctionalSmoke(window) {
     };
     const submit = (form, label) => {
       if (!form) throw new Error("Missing " + label + " form.");
-      const accepted = form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-      return accepted;
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     };
 
     const addSupplierButton = document.querySelector(".add-supplier");
@@ -83,156 +82,65 @@ async function runUiFunctionalSmoke(window) {
 
     let form = document.querySelector(".modal .form");
     const supplierInputs = form?.querySelectorAll("input");
-    if (!supplierInputs || supplierInputs.length < 3) throw new Error("Supplier form fields are missing.");
+    if (!supplierInputs || supplierInputs.length < 2) throw new Error("Supplier name and Telegram username fields are missing.");
     setValue(supplierInputs[0], "__AI_SHOP_HUB_SMOKE_SUPPLIER__");
     setValue(supplierInputs[1], "aishop_hub_smoke_bot");
-    setValue(supplierInputs[2], "50");
     submit(form, "supplier");
-    await pause(250);
-
-    const addOfferButton = document.querySelector(".add-offer");
-    if (!addOfferButton) throw new Error("Add offer button is missing after supplier creation.");
-    addOfferButton.click();
-    await pause(100);
-
-    form = document.querySelector(".modal .form");
-    setValue(form?.querySelector('input[placeholder="ChatGPT Plus 1m CDK"]'), "__AI_SHOP_HUB_SMOKE_ITEM__");
-    const numberInputs = form?.querySelectorAll('input[type="number"]');
-    if (!numberInputs || numberInputs.length < 4) throw new Error("Offer numeric fields are missing.");
-    setValue(numberInputs[0], "20.5");
-    setValue(numberInputs[1], "5");
-    setValue(numberInputs[2], "2");
-    setValue(numberInputs[3], "3");
-    submit(form, "offer");
-    await pause(250);
-
-    const buyButton = document.querySelector(".buy-button");
-    if (!buyButton || buyButton.disabled) throw new Error("The new offer is not available for a local request.");
-    buyButton.click();
-    await pause(100);
-
-    form = document.querySelector(".modal .form");
-    const quantityInput = form?.querySelector('input[type="number"]');
-    if (!quantityInput) throw new Error("Request quantity input is missing.");
-    setValue(quantityInput, "1");
-    submit(form, "purchase");
-    await pause(100);
-    const validationMessage = document.querySelector(".toast")?.innerText || "";
-    if (!validationMessage.includes("Количество должно быть целым числом от 2 до 3")) {
-      throw new Error("Minimum order validation did not reject quantity 1: " + validationMessage);
-    }
-
-    setValue(quantityInput, "2");
-    submit(form, "purchase");
 
     let database = null;
     let supplier = null;
-    let offer = null;
-    let purchase = null;
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      await pause(200);
-      const response = await fetch("/api/database");
-      if (!response.ok) continue;
-      const payload = await response.json();
-      database = payload.database;
-      supplier = database?.suppliers?.find((item) => item.username === "aishop_hub_smoke_bot");
-      offer = database?.offers?.find((item) => item.title === "__AI_SHOP_HUB_SMOKE_ITEM__");
-      purchase = offer && database?.purchases?.find((item) => item.offerId === offer.id && Number(item.quantity) === 2);
-      if (supplier && offer && purchase) break;
-    }
-
-    if (!supplier || !offer || !purchase) {
-      throw new Error("Supplier, offer and local request were not all persisted to SQLite.");
-    }
-    if (Number(purchase.total) !== 41 || Number(offer.stock) !== 5 || Number(supplier.balance) !== 50) {
-      throw new Error("Local request changed stock/balance or calculated the wrong total.");
-    }
-
-    const secondOfferButton = document.querySelector(".add-offer");
-    if (!secondOfferButton) throw new Error("Add offer button is missing for the availability test.");
-    secondOfferButton.click();
-    await pause(100);
-    form = document.querySelector(".modal .form");
-    setValue(form?.querySelector('input[placeholder="ChatGPT Plus 1m CDK"]'), "__AI_SHOP_HUB_SMOKE_STOCK_ITEM__");
-    const unavailableNumbers = form?.querySelectorAll('input[type="number"]');
-    if (!unavailableNumbers || unavailableNumbers.length < 4) throw new Error("Availability test fields are missing.");
-    setValue(unavailableNumbers[0], "10");
-    setValue(unavailableNumbers[1], "1");
-    setValue(unavailableNumbers[2], "2");
-    setValue(unavailableNumbers[3], "3");
-    submit(form, "unavailable offer");
-    await pause(300);
-
-    const unavailableOfferRow = Array.from(document.querySelectorAll(".offer-row"))
-      .find((element) => element.innerText.includes("__AI_SHOP_HUB_SMOKE_STOCK_ITEM__"));
-    if (unavailableOfferRow) throw new Error("Offer with stock below its minimum order was shown as in stock.");
-    const availabilitySummary = document.querySelector(".catalog-foot")?.innerText || "";
-    if (!availabilitySummary.includes("В наличии: 1")) {
-      throw new Error("In-stock counter does not exclude offers below minimum order: " + availabilitySummary);
-    }
-    const groupCountBeforeEdit = document.querySelector(".group-count")?.innerText || "";
-    if (groupCountBeforeEdit !== "1/2") {
-      throw new Error("Filtered group counter should show 1 of 2 offers: " + groupCountBeforeEdit);
-    }
-
-    const editButton = document.querySelector(".detail-actions button");
-    if (!editButton) throw new Error("Offer edit button is missing.");
-    editButton.click();
-    await pause(100);
-    form = document.querySelector(".modal .form");
-    const editNumbers = form?.querySelectorAll('input[type="number"]');
-    if (!editNumbers || editNumbers.length < 4) throw new Error("Edit offer numeric fields are missing.");
-    setValue(editNumbers[1], "2.5");
-    submit(form, "edit fractional stock");
-    await pause(300);
-
-    const editedOfferRow = Array.from(document.querySelectorAll(".offer-row"))
-      .find((element) => element.innerText.includes("__AI_SHOP_HUB_SMOKE_STOCK_ITEM__"));
-    if (!editedOfferRow || !editedOfferRow.innerText.includes("2.5")) {
-      throw new Error("Editing a fractional stock value did not make the offer available.");
-    }
-    const groupCountAfterEdit = document.querySelector(".group-count")?.innerText || "";
-    if (groupCountAfterEdit !== "2/2") {
-      throw new Error("Group counter did not update after stock edit: " + groupCountAfterEdit);
-    }
-
-    let fractionalStockSaved = false;
     for (let attempt = 0; attempt < 20; attempt += 1) {
       await pause(150);
       const response = await fetch("/api/database");
       if (!response.ok) continue;
-      const payload = await response.json();
-      const savedOffer = payload.database?.offers?.find((item) => item.title === "__AI_SHOP_HUB_SMOKE_STOCK_ITEM__");
-      if (savedOffer && Number(savedOffer.stock) === 2.5) {
-        fractionalStockSaved = true;
-        break;
-      }
+      database = (await response.json()).database;
+      supplier = database?.suppliers?.find((item) => item.username === "aishop_hub_smoke_bot");
+      if (supplier) break;
     }
-    if (!fractionalStockSaved) throw new Error("Fractional stock edit was not persisted to SQLite.");
+    if (!supplier) throw new Error("Supplier was not persisted to SQLite.");
+    if (document.querySelector(".add-offer")) {
+      throw new Error("The manual «Добавить товар» control must not exist; product cards are populated from supplier data.");
+    }
 
-    const integrationsButton = [...document.querySelectorAll(".top-actions button")].find((button) => button.innerText.includes("Ключи"));
-    if (!integrationsButton) throw new Error("Telegram integrations button is missing.");
-    integrationsButton.click();
+    const telegramButton = [...document.querySelectorAll(".top-actions button")]
+      .find((button) => button.innerText.includes("Telegram"));
+    if (!telegramButton) throw new Error("Telegram Business entry point is missing.");
+    telegramButton.click();
     await pause(150);
-    const telegramPanelMounted = Boolean(document.querySelector(".telegram-panel .telegram-connect-card") && document.querySelector(".telegram-panel .telegram-chat-card"));
-    if (!telegramPanelMounted) throw new Error("Telegram connection and message panel did not mount.");
+    const businessPanelMounted = Boolean(
+      document.querySelector(".telegram-business-panel .telegram-connect-card") &&
+      document.querySelector(".telegram-business-panel .telegram-business-setup") &&
+      document.querySelector(".telegram-business-panel input[type=password]")
+    );
+    if (!businessPanelMounted) throw new Error("Telegram Business setup panel did not mount.");
+
+    const closeBusinessModal = document.querySelector(".modal-head .icon-btn");
+    closeBusinessModal?.click();
+    await pause(100);
+
+    const sourcesButton = [...document.querySelectorAll(".top-actions button")]
+      .find((button) => button.innerText.includes("Источники"));
+    if (!sourcesButton) throw new Error("Automatic source monitoring entry point is missing.");
+    sourcesButton.click();
+    await pause(150);
+    const sourcesPanelMounted = Boolean(document.querySelector(".sources-panel .sources-add-form"));
+    const manualFileImportVisible = [...document.querySelectorAll(".sources-panel button")]
+      .some((button) => button.innerText.includes("Импорт CSV") || button.innerText.includes("Добавить товар"));
+    if (!sourcesPanelMounted) throw new Error("Automatic supplier sources panel did not mount.");
+    if (manualFileImportVisible) throw new Error("The manual product-file import must not be shown in the automatic catalog workflow.");
 
     return {
       supplierCreated: true,
-      offerCreated: true,
-      minimumOrderValidation: true,
-      stockBelowMinimumHidden: true,
-      filteredGroupCounter: true,
-      fractionalStockEditable: true,
-      telegramPanelMounted,
-      localRequestCreated: true,
-      total: purchase.total,
-      stockUnchanged: offer.stock,
-      supplierBalanceUnchanged: supplier.balance
+      manualProductCreationRemoved: true,
+      businessPanelMounted,
+      sourcesPanelMounted,
+      manualFileImportRemoved: true
     };
   })()`;
   const result = await window.webContents.executeJavaScript(script, true);
-  if (!result?.localRequestCreated) throw new Error("Packaged UI functional smoke test returned an invalid result.");
+  if (!result?.manualProductCreationRemoved || !result?.businessPanelMounted || !result?.sourcesPanelMounted) {
+    throw new Error("Packaged UI functional smoke test returned an invalid result.");
+  }
   return result;
 }
 
@@ -332,13 +240,31 @@ if (!gotSingleInstanceLock) {
         }
       };
 
+      const telegramBusinessFile = path.join(telegramSecretsDirectory, "telegram-business-bot.bin");
+      const telegramBusinessStore = {
+        load: () => {
+          if (!fs.existsSync(telegramBusinessFile)) return null;
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram Business-бота.");
+          return safeStorage.decryptString(fs.readFileSync(telegramBusinessFile));
+        },
+        save: (value) => {
+          if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows не предоставил защищённое хранилище токена Telegram Business-бота.");
+          fs.mkdirSync(telegramSecretsDirectory, { recursive: true });
+          fs.writeFileSync(telegramBusinessFile, safeStorage.encryptString(String(value)));
+        },
+        clear: () => {
+          fs.rmSync(telegramBusinessFile, { force: true });
+        }
+      };
+
       const { startServer } = await import("../server.js");
       apiServer = await startServer({
         host: "127.0.0.1",
         port: app.isPackaged ? PACKAGED_API_PORT : 3001,
         databaseFile,
         serveStatic: app.isPackaged,
-        telegramAccountStore
+        telegramAccountStore,
+        telegramBusinessStore
       });
       log("Local API started", { host: apiServer.host, port: apiServer.port });
 

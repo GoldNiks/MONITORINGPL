@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeLegacyDatabase, validateDatabase } from "../shared/database-schema.js";
 import { mergeDatabaseSnapshots } from "../shared/database-merge.js";
-import TelegramPanel from "./TelegramPanel.jsx";
+import TelegramBusinessPanel from "./TelegramBusinessPanel.jsx";
 import SourcesPanel from "./SourcesPanel.jsx";
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Download,
@@ -74,15 +74,13 @@ export default function App() {
   const [activeId, setActiveId] = useState(null);
   const [query, setQuery] = useState("");
   const [onlyStock, setOnlyStock] = useState(true);
-  const [onlyApi, setOnlyApi] = useState(false);
   const [ascending, setAscending] = useState(true);
   const [modal, setModal] = useState("");
   const [editId, setEditId] = useState(null);
   const [toast, setToast] = useState("");
-  const [supplierForm, setSupplierForm] = useState({ name: "", username: "", balance: "0", apiEnabled: false });
+  const [supplierForm, setSupplierForm] = useState({ name: "", username: "" });
   const [offerForm, setOfferForm] = useState({ supplierId: "", title: "", category: "ChatGPT & Codex", subtitle: "", price: "", stock: "", minOrder: "1", maxOrder: "100", kind: "Standard", description: "", apiAvailable: false, manualPriceOverride: false, manualStockOverride: false });
-  const [quantity, setQuantity] = useState("1");
-  const [memo, setMemo] = useState("");
+  const [telegramTargetUsername, setTelegramTargetUsername] = useState("");
   const [collapsed, setCollapsed] = useState({});
   const hasLocalChanges = useMemo(() => JSON.stringify(db) !== JSON.stringify(SAMPLE), [db]);
   const fileRef = useRef(null);
@@ -274,10 +272,9 @@ export default function App() {
       const categoryOk = activeCategory === "Все" || o.category === activeCategory;
       const stockUnknown = ["unknown", "price_only"].includes(o.stockStatus);
       const stockOk = !onlyStock || hasPurchasableStock(o) || stockUnknown;
-      const apiOk = !onlyApi || (o.apiAvailable && shop?.apiEnabled);
-      return searchOk && supplierOk && categoryOk && stockOk && apiOk;
+      return searchOk && supplierOk && categoryOk && stockOk;
     }).sort((a, b) => ascending ? Number(a.price) - Number(b.price) : Number(b.price) - Number(a.price));
-  }, [db.offers, suppliersById, query, activeSupplier, activeCategory, onlyStock, onlyApi, ascending]);
+  }, [db.offers, suppliersById, query, activeSupplier, activeCategory, onlyStock, ascending]);
 
   const counts = useMemo(() => {
     const result = Object.create(null);
@@ -297,7 +294,6 @@ export default function App() {
     return result;
   }, [db.offers]);
 
-  const wallet = db.suppliers.reduce((sum, s) => sum + (Number(s.balance) || 0), 0);
   const inStock = db.offers.filter(hasPurchasableStock).length;
   const hasDemo = db.suppliers.some((s) => s.demo) || db.offers.some((o) => o.demo);
 
@@ -323,11 +319,9 @@ export default function App() {
     if (name.length > 200) return toastMsg("Название площадки не должно превышать 200 символов.");
     if (username && !/^[a-zA-Z0-9_]{5,32}$/.test(username)) return toastMsg("Telegram username должен содержать 5–32 символа: латиница, цифры и _.");
     if (username && db.suppliers.some((supplier) => supplier.id !== editId && supplier.username === username)) return toastMsg("Поставщик с таким Telegram username уже добавлен.");
-    const balance = Number(supplierForm.balance);
-    if (!Number.isFinite(balance) || balance < 0) return toastMsg("Баланс должен быть неотрицательным числом.");
     const id = editId || "shop-" + crypto.randomUUID();
     const existing = editId ? db.suppliers.find((supplier) => supplier.id === editId) : null;
-    const item = { ...existing, id, name, username, balance, apiEnabled: Boolean(supplierForm.apiEnabled) };
+    const item = { ...existing, id, name, username, balance: Number(existing?.balance) || 0, apiEnabled: Boolean(existing?.apiEnabled) };
     setDb((d) => ({ ...d, sampleData: false, suppliers: editId ? d.suppliers.map((s) => s.id === editId ? item : s) : [...d.suppliers, item] }));
     setActiveSupplier(id); setModal(""); setEditId(null);
     toastMsg("Площадка сохранена в базе данных.");
@@ -345,11 +339,12 @@ export default function App() {
 
   const openSupplier = (supplier) => {
     setEditId(supplier.id);
-    setSupplierForm({ name: supplier.name, username: supplier.username || "", balance: String(supplier.balance || 0), apiEnabled: Boolean(supplier.apiEnabled) });
+    setSupplierForm({ name: supplier.name, username: supplier.username || "" });
     setModal("supplier");
   };
 
-  const openOffer = (offer = null) => {
+  const openOffer = (offer) => {
+    if (!offer) return toastMsg("Товары добавляются автоматически из каталога поставщика. Ручное создание отключено.");
     if (!db.suppliers.length) { toastMsg("Сначала добавь поставщика."); setModal("supplier"); setEditId(null); return; }
     setEditId(offer?.id || null);
     setOfferForm(offer ? {
@@ -369,6 +364,7 @@ export default function App() {
 
   const saveOffer = (e) => {
     e.preventDefault();
+    if (!editId) return toastMsg("Товары появляются автоматически после получения каталога поставщика.");
     const price = Number(String(offerForm.price).replace(",", "."));
     const stock = Number(offerForm.stock);
     const minOrder = Number(offerForm.minOrder);
@@ -414,30 +410,6 @@ export default function App() {
     toastMsg("Товар удалён.");
   };
 
-  const makePurchase = (e) => {
-    e.preventDefault();
-    if (!chosen || !chosenSupplier) return;
-    const qty = Number(quantity);
-    const minOrder = Number(chosen.minOrder || 1);
-    const maxOrder = Number(chosen.maxOrder || 100);
-    const stock = Number(chosen.stock);
-    if (!Number.isSafeInteger(qty) || qty < minOrder || qty > maxOrder || qty > stock) {
-      return toastMsg("Количество должно быть целым числом от " + minOrder + " до " + Math.min(maxOrder, stock) + ".");
-    }
-    if (memo.length > 5000) return toastMsg("Комментарий не должен превышать 5000 символов.");
-    const unitPrice = Number(chosen.price);
-    const total = qty * unitPrice;
-    if (!Number.isFinite(total)) return toastMsg("Не удалось рассчитать сумму заявки.");
-    const order = {
-      id: "REQ-" + crypto.randomUUID(), offerId: chosen.id, title: chosen.title,
-      supplier: chosenSupplier.name, username: chosenSupplier.username, quantity: qty,
-      unitPrice, total, memo,
-      status: "Локальная заявка · не отправлена", createdAt: new Date().toISOString()
-    };
-    setDb((d) => ({ ...d, purchases: [order, ...d.purchases] }));
-    setModal(""); toastMsg("Заявка сохранена. Поставщику ничего не отправлено.");
-  };
-
   const exportData = () => {
     const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), ...db }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -465,14 +437,13 @@ export default function App() {
 
   return <div className="app" data-database-ready={databaseReady ? "true" : "false"}>
     <header className="top-header">
-      <div className="brand"><div className="brand-icon"><Layers3 size={18} /></div><div><strong>AI Shop Hub</strong><small>SUPPLIER CATALOG</small></div></div>
+      <div className="brand"><div className="brand-icon"><Layers3 size={18} /></div><div><strong>AI Shop Hub</strong><small>AUTOMATIC SUPPLIER MONITORING</small></div></div>
       <div className="global-search"><Search size={15} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по каталогу (RU/EN, cloud, 7d, Ultra)..." /><kbd>Ctrl+K</kbd></div>
       <div className="top-actions">
         <span className="currency-pill">₽</span>
         <button onClick={() => setModal("sources")}><Globe2 size={13} /> Источники</button>
         <button onClick={() => setModal("tools")}><Settings2 size={13} /> Инструменты</button>
-        <button onClick={() => setModal("receipts")}><FileJson size={13} /> Заявки <small>{db.purchases.length}</small></button>
-        <button onClick={() => setModal("keys")}><KeyRound size={13} /> Ключи</button>
+        <button onClick={() => { setTelegramTargetUsername(""); setModal("keys"); }}><Bot size={13} /> Telegram</button>
         <button onClick={() => fetch("/api/health").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then(() => { setCanWriteDatabase(true); setDatabaseMode("SQLite"); toastMsg("SQLite доступна. Локальная копия будет синхронизирована."); }).catch(() => toastMsg("Локальный сервер базы недоступен."))}><RefreshCw size={13} /> Проверить БД</button>
       </div>
     </header>
@@ -482,32 +453,31 @@ export default function App() {
         <button className={"category-chip " + (activeCategory === "Все" ? "active" : "")} onClick={() => { setActiveCategory("Все"); setActiveSupplier("all"); }}>Все <small>{db.offers.length}</small></button>
         {Object.entries(counts).map(([name, count]) => <button key={name} className={"category-chip " + (activeCategory === name ? "active" : "")} onClick={() => { setActiveCategory(name); setActiveSupplier("all"); }}>{name} <small>{count}</small></button>)}
       </div>
-      <div className="toggles"><label><input type="checkbox" checked={onlyApi} onChange={(e) => setOnlyApi(e.target.checked)} /> API</label><label><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> В наличии</label><button title="Фильтры" onClick={() => setModal("filters")}><SlidersHorizontal size={14} /></button></div>
+      <div className="toggles"><label><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> В наличии</label><button title="Фильтры" onClick={() => setModal("filters")}><SlidersHorizontal size={14} /></button></div>
     </div>
 
     <div className="workspace">
       <aside className="supplier-sidebar">
         <div className="side-head"><strong>Площадки</strong><button onClick={clearFilters}>Сбросить</button></div>
         <button className={"all-platforms " + (activeSupplier === "all" ? "selected" : "")} onClick={() => setActiveSupplier("all")}><Store size={14} /> <span>Все площадки</span> <strong>{db.offers.length}</strong></button>
-        <div className="wallet-row"><span><Wallet size={13} /> Кошельки</span><strong>{money(wallet)}</strong></div>
         <div className="supplier-list">
           {db.suppliers.map((s) => <div key={s.id} className={"supplier-row " + (activeSupplier === s.id ? "selected" : "")}>
             <button className="supplier-main" onClick={() => setActiveSupplier(activeSupplier === s.id ? "all" : s.id)}>
               <span className="supplier-avatar">{s.name.slice(0, 1).toUpperCase()}</span>
-              <span className="supplier-copy"><strong>{s.name}</strong>{Number(s.balance) > 0 && <small>{money(s.balance)}</small>}</span>
+              <span className="supplier-copy"><strong>{s.name}</strong></span>
               <span className="supplier-count">{offerCounts[s.id] ?? 0}</span>
             </button>
             <button className="supplier-more" onClick={() => openSupplier(s)} title="Редактировать площадку"><MoreHorizontal size={14} /></button>
           </div>)}
         </div>
-        <button className="add-supplier" onClick={() => { setEditId(null); setSupplierForm({ name: "", username: "", balance: "0", apiEnabled: false }); setModal("supplier"); }}><Plus size={13} /> Добавить площадку</button>
+        <button className="add-supplier" onClick={() => { setEditId(null); setSupplierForm({ name: "", username: "" }); setModal("supplier"); }}><Plus size={13} /> Добавить площадку</button>
         <div className="side-bottom"><span className="save-dot"></span><span>{saved ? "База данных сохранена" : "Сохранение..."}</span></div>
       </aside>
 
       <main className="catalog">
         <div className="catalog-head">
           <div className="column-head"><span>Товар</span><span>Магазин</span><button onClick={() => setAscending(!ascending)}>Цена {ascending ? <ArrowUp size={12} /> : <ArrowDown size={12} />}</button><span>Остаток</span></div>
-          <button className="add-offer" onClick={() => openOffer()}><Plus size={13} /> Добавить товар</button>
+          <span className="catalog-auto-label"><RefreshCw size={12} /> Автоматический каталог</span>
         </div>
 
         {hasDemo && <div className="sample-warning"><AlertCircle size={13} /><span>Демо-данные по предоставленному скриншоту. Они не подключены к Telegram и не обновляются автоматически.</span><button onClick={clearSamples}>Очистить примеры</button></div>}
@@ -525,29 +495,29 @@ export default function App() {
               const supplier = suppliersById.get(offer.supplierId);
               return <button key={offer.id} className={"offer-row " + (activeId === offer.id ? "selected" : "")} onClick={() => setActiveId(offer.id)}>
                 <span className="offer-product"><span className="offer-logo">{category.includes("Claude") ? "✳" : category.includes("Gemini") ? "✦" : category.includes("ChatGPT") ? "◎" : category.includes("Apple") ? "●" : "◈"}</span><span><strong>{offer.title}</strong><small>{offer.subtitle || offer.kind}</small></span></span>
-                <span className="offer-supplier"><i>{supplier?.name?.slice(0, 1) || "?"}</i>{supplier?.name || "—"}{supplier?.apiEnabled && offer.apiAvailable && <Zap size={10} className="bolt" />}</span>
+                <span className="offer-supplier"><i>{supplier?.name?.slice(0, 1) || "?"}</i>{supplier?.name || "—"}</span>
                 <strong className={"offer-price " + (offer.price <= 100 ? "green" : "")}>{money(offer.price)}</strong>
                 <span className={"offer-stock " + (!hasPurchasableStock(offer) || Number(offer.stock) <= 5 ? "low" : "")}>{["unknown", "price_only"].includes(offer.stockStatus) ? "—" : offer.stock}</span>
               </button>;
             })}
           </section>)}
-        </div> : <div className="empty-catalog"><SearchX size={25} /><strong>{db.offers.length ? "Ничего не найдено" : "Каталог пуст"}</strong><span>{db.offers.length ? "Измени поиск или фильтры." : "Добавь площадку и затем товары с ценами и остатками."}</span><button onClick={db.offers.length ? clearFilters : () => { setModal("supplier"); setEditId(null); }}>{db.offers.length ? "Сбросить фильтры" : "Добавить первую площадку"}</button></div>}
+        </div> : <div className="empty-catalog"><SearchX size={25} /><strong>{db.offers.length ? "Ничего не найдено" : "Каталог пуст"}</strong><span>{db.offers.length ? "Измени поиск или фильтры." : "Добавь поставщика и подключи Telegram Business или публичный источник. Товары и цены появятся здесь автоматически после получения каталога."}</span><button onClick={db.offers.length ? clearFilters : () => { setEditId(null); setSupplierForm({ name: "", username: "" }); setModal("supplier"); }}>{db.offers.length ? "Сбросить фильтры" : "Подключить поставщика"}</button></div>}
         <div className="catalog-foot"><span>Площадки: {db.suppliers.length} · Предложения: {filtered.length}</span><span>В наличии: {filtered.filter(hasPurchasableStock).length}</span></div>
       </main>
 
       <aside className="details">
         {chosen && chosenSupplier ? <>
-          <div className="detail-supplier"><span className="seller-avatar">{chosenSupplier.name.slice(0, 1).toUpperCase()}</span><strong>{chosenSupplier.name}</strong><small>#{String(chosenSupplier.id).slice(-4)}</small>{chosenSupplier.apiEnabled && <Zap size={12} className="bolt" />}<button onClick={() => setActiveId(null)}><X size={15} /></button></div>
+          <div className="detail-supplier"><span className="seller-avatar">{chosenSupplier.name.slice(0, 1).toUpperCase()}</span><strong>{chosenSupplier.name}</strong><small>#{String(chosenSupplier.id).slice(-4)}</small><button onClick={() => setActiveId(null)}><X size={15} /></button></div>
           <h2>{chosen.title}</h2>
           <div className="tags"><span>{chosen.kind || "standard"}</span><span>{chosen.category}</span></div>
           <div className="detail-stats"><div><small>Цена</small><strong>{money(chosen.price)}</strong></div><div><small>Остаток</small><strong>{["unknown", "price_only"].includes(chosen.stockStatus) ? "—" : chosen.stock + " шт."}</strong><em>Мин: {chosen.minOrder || 1} · Макс: {chosen.maxOrder || "—"}</em></div></div>
-          <div className="balance-line"><span>Баланс в магазине</span><strong>{money(chosenSupplier.balance || 0)}</strong></div>
-          <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Покупка по API: {chosen.apiAvailable && chosenSupplier.apiEnabled ? "Заявлена" : "Не подтверждена"}</li></ul></div></div>
+          <div className="description"><strong>Описание товара</strong><div>{chosen.description || "Поставщик не указал текстовое описание товара."}<ul><li>Категория: {chosen.category}</li><li>Тип выдачи: {chosen.kind || "standard"}</li><li>Источник: {chosen.telegramManaged || chosen.telegramUpdatedAt ? "Telegram" : chosen.sourceManaged || chosen.sourceUpdatedAt ? "Публичный источник" : "Сохранённая запись"}</li></ul></div></div>
           <div className="detail-bottom">
-            <button className="buy-button" disabled={!hasPurchasableStock(chosen)} onClick={() => { setQuantity(String(chosen.minOrder || 1)); setMemo(""); setModal("purchase"); }}><ShoppingCart size={14} /> Создать заявку</button>
-            {chosenSupplier.username && <button className="telegram-button" onClick={() => window.open("https://t.me/" + chosenSupplier.username.replace(/^@/, ""), "_blank", "noopener,noreferrer")}><ExternalLink size={13} /> Открыть в Telegram</button>}
+            {chosenSupplier.username
+              ? <button className="buy-button" onClick={() => { setTelegramTargetUsername(chosenSupplier.username); setModal("keys"); }}><MessageSquare size={14} /> Открыть чат поставщика</button>
+              : <button className="buy-button" onClick={() => setModal("sources")}><Globe2 size={14} /> Открыть источник</button>}
             <div className="detail-actions"><button onClick={() => openOffer(chosen)}><Pencil size={12} /> Изменить</button><button onClick={() => deleteOffer(chosen)}><Trash2 size={12} /> Удалить</button></div>
-            <small className="caveat">Покупка пока создаёт локальную заявку. Реальная отправка боту и оплата не подключены.</small>
+            <small className="caveat">Заказ оформляется в чате поставщика. Оплата и подтверждение заказа выполняются только после проверки условий поставщика.</small>
           </div>
         </> : <div className="detail-empty"><Package size={28} /><strong>Выбери товар</strong><span>Здесь появятся цена, остаток, баланс и описание предложения.</span></div>}
       </aside>
@@ -559,15 +529,13 @@ export default function App() {
       <form className="form" onSubmit={saveSupplier}>
         <Field label="Название магазина"><input autoFocus maxLength={200} value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Например, Grade Market" /></Field>
         <Field label="Telegram username (необязательно)"><div className="prefix-input"><span>@</span><input value={supplierForm.username} onChange={(e) => setSupplierForm({ ...supplierForm, username: e.target.value.replace(/^@/, "") })} placeholder="Можно оставить пустым" /></div></Field>
-        <Field label="Баланс в магазине, ₽"><input type="number" min="0" step="0.01" value={supplierForm.balance} onChange={(e) => setSupplierForm({ ...supplierForm, balance: e.target.value })} /></Field>
-        <label className="check-card"><input type="checkbox" checked={supplierForm.apiEnabled} onChange={(e) => setSupplierForm({ ...supplierForm, apiEnabled: e.target.checked })} /><span><b>У поставщика есть Partner API</b><small>Это пометка, а не действующее подключение.</small></span></label>
-        <div className="form-note"><AlertCircle size={13} /> Telegram username нужен только для переписки с ботом. Публичные сайты, каналы, RSS и JSON подключаются отдельно через «Источники».</div>
+        <div className="form-note"><AlertCircle size={13} /> Добавь username Telegram-бота поставщика. Ассортимент загрузится автоматически после подключения Telegram Business. Публичные сайты и каналы можно подключить отдельно через «Источники».</div>
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><Check size={13} /> Сохранить</button></div>
       </form>
       {editId && <button className="delete-shop" onClick={() => { const s = db.suppliers.find((x) => x.id === editId); if (s && deleteSupplier(s)) setModal(""); }}><Trash2 size={13} /> Удалить площадку</button>}
     </Modal>}
 
-    {modal === "offer" && <Modal title={editId ? "Изменить товар" : "Добавить товар"} note="Заполни карточку предложения поставщика." onClose={() => setModal("")}>
+    {modal === "offer" && <Modal title="Изменить параметры товара" note="Ручная корректировка полученного от поставщика предложения." onClose={() => setModal("")}>
       <form className="form" onSubmit={saveOffer}>
         <Field label="Поставщик"><select value={offerForm.supplierId} onChange={(e) => setOfferForm({ ...offerForm, supplierId: e.target.value })}>{db.suppliers.map((s) => <option value={s.id} key={s.id}>{s.name}</option>)}</select></Field>
         <Field label="Название товара"><input autoFocus maxLength={300} value={offerForm.title} onChange={(e) => setOfferForm({ ...offerForm, title: e.target.value })} placeholder="ChatGPT Plus 1m CDK" /></Field>
@@ -576,23 +544,11 @@ export default function App() {
         <div className="two-fields"><Field label="Цена, ₽"><input type="number" min="0" step="0.01" value={offerForm.price} onChange={(e) => setOfferForm({ ...offerForm, price: e.target.value })} /></Field><Field label="Остаток"><input type="number" min="0" step="any" value={offerForm.stock} onChange={(e) => setOfferForm({ ...offerForm, stock: e.target.value })} /></Field></div>
         <div className="two-fields"><Field label="Мин. заказ"><input type="number" min="1" value={offerForm.minOrder} onChange={(e) => setOfferForm({ ...offerForm, minOrder: e.target.value })} /></Field><Field label="Макс. заказ"><input type="number" min="1" value={offerForm.maxOrder} onChange={(e) => setOfferForm({ ...offerForm, maxOrder: e.target.value })} /></Field></div>
         <Field label="Описание"><textarea rows="3" maxLength={10000} value={offerForm.description} onChange={(e) => setOfferForm({ ...offerForm, description: e.target.value })} /></Field>
-        <label className="check-card"><input type="checkbox" checked={offerForm.apiAvailable} onChange={(e) => setOfferForm({ ...offerForm, apiAvailable: e.target.checked })} /><span><b>У товара заявлена покупка через API</b><small>Фильтр по пометке, не реальная интеграция.</small></span></label>
         {editId && db.offers.some((offer) => offer.id === editId && (offer.telegramUpdatedAt || offer.sourceUpdatedAt || offer.sourceManaged)) && <>
           <label className="check-card"><input type="checkbox" checked={offerForm.manualPriceOverride} onChange={(e) => setOfferForm({ ...offerForm, manualPriceOverride: e.target.checked })} /><span><b>Закрепить ручную цену</b><small>Отключить автоматическое обновление цены из источника поставщика.</small></span></label>
           <label className="check-card"><input type="checkbox" checked={offerForm.manualStockOverride} onChange={(e) => setOfferForm({ ...offerForm, manualStockOverride: e.target.checked })} /><span><b>Закрепить ручной остаток</b><small>Отключить автоматическое обновление остатка из источника поставщика.</small></span></label>
         </>}
         <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><Check size={13} /> Сохранить товар</button></div>
-      </form>
-    </Modal>}
-
-    {modal === "purchase" && chosen && chosenSupplier && <Modal title="Покупка товара" note="Создание локальной заявки, без отправки и списания денег." onClose={() => setModal("")}>
-      <form className="form" onSubmit={makePurchase}>
-        <div className="purchase-product"><strong>{chosen.title}</strong><small>{chosenSupplier.name} · {money(chosen.price)} за штуку</small></div>
-        <Field label="Количество"><input autoFocus type="number" min={chosen.minOrder || 1} max={Math.min(Number(chosen.maxOrder || 100), Number(chosen.stock))} step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
-        <Field label="Комментарий"><textarea rows="2" maxLength={5000} value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
-        <div className="purchase-total"><span>Итого</span><strong>{money((Number(quantity) || 0) * Number(chosen.price))}</strong></div>
-        <div className="form-note"><AlertCircle size={13} /> Заявка попадёт в историю заявок. Для реальной покупки нужна интеграция API этого магазина.</div>
-        <div className="form-actions"><button type="button" onClick={() => setModal("")}>Отмена</button><button className="primary" type="submit"><ShoppingCart size={13} /> Создать заявку</button></div>
       </form>
     </Modal>}
 
@@ -602,7 +558,7 @@ export default function App() {
     </Modal>}
 
     {modal === "tools" && <Modal title="Инструменты" note="Резервное копирование локальной базы." onClose={() => setModal("")}>
-      <div className="tool-buttons"><button onClick={exportData}><Download size={16} /><span><b>Экспортировать каталог</b><small>Сохранить магазины, товары и заявки в JSON.</small></span></button><button onClick={() => fileRef.current?.click()}><Upload size={16} /><span><b>Импортировать каталог</b><small>Восстановить данные из JSON-файла.</small></span></button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importData} /></div>
+      <div className="tool-buttons"><button onClick={exportData}><Download size={16} /><span><b>Экспортировать каталог</b><small>Сохранить поставщиков, источники, товары и историю в JSON.</small></span></button><button onClick={() => fileRef.current?.click()}><Upload size={16} /><span><b>Импортировать каталог</b><small>Восстановить данные из JSON-файла.</small></span></button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importData} /></div>
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
 
@@ -614,60 +570,6 @@ export default function App() {
             ...current,
             suppliers: current.suppliers.map((supplier) => supplier.id === supplierId ? { ...supplier, sources } : supplier)
           }));
-        }}
-        onImportProducts={(supplierId, products, fileName) => {
-          const timestamp = new Date().toISOString();
-          setDb((current) => {
-            const offers = [...current.offers];
-            for (const product of products) {
-              const title = String(product.title || "").trim().slice(0, 300);
-              const normalizedTitle = title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-              if (!normalizedTitle || !Number.isFinite(Number(product.price)) || Number(product.price) < 0) continue;
-              const existing = offers.find((offer) =>
-                offer.supplierId === supplierId &&
-                offer.sourceManaged === true &&
-                offer.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim() === normalizedTitle
-              );
-              const stockKnown = product.stock !== null && product.stock !== undefined && Number.isFinite(Number(product.stock));
-              if (existing) {
-                if (!existing.manualPriceOverride) existing.price = Number(product.price);
-                if (!existing.manualStockOverride && stockKnown) existing.stock = Number(product.stock);
-                if (!existing.manualStockOverride) existing.stockStatus = stockKnown ? "verified" : "price_only";
-                existing.sourceId = "file-import:" + supplierId;
-                existing.sourceUpdatedAt = timestamp;
-                existing.description = "Импортировано из " + fileName;
-              } else {
-                offers.push({
-                  id: "file-" + crypto.randomUUID(),
-                  supplierId,
-                  title,
-                  category: /chatgpt|openai|codex/i.test(title) ? "ChatGPT & Codex"
-                    : /claude|anthropic/i.test(title) ? "Claude"
-                    : /gemini|google/i.test(title) ? "Gemini & Antigravity"
-                    : /perplexity/i.test(title) ? "Perplexity"
-                    : /adobe/i.test(title) ? "Adobe"
-                    : /apple/i.test(title) ? "Apple"
-                    : "Прочее",
-                  subtitle: "Импортированный прайс",
-                  kind: "Source",
-                  price: Number(product.price),
-                  stock: stockKnown ? Number(product.stock) : 0,
-                  minOrder: 1,
-                  maxOrder: 100,
-                  description: "Импортировано из " + fileName,
-                  apiAvailable: false,
-                  sourceManaged: true,
-                  sourceId: "file-import:" + supplierId,
-                  sourceUpdatedAt: timestamp,
-                  manualPriceOverride: false,
-                  manualStockOverride: false,
-                  stockStatus: stockKnown ? "verified" : "price_only"
-                });
-              }
-            }
-            return { ...current, sampleData: false, offers };
-          });
-          toastMsg("Прайс импортирован. Каталог обновится автоматически.");
         }}
         onRefreshDatabase={async () => {
           const response = await fetch("/api/database");
@@ -687,14 +589,16 @@ export default function App() {
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
 
-    {modal === "keys" && <Modal title="API и подключения" note="Подключение и текстовый мониторинг Telegram-поставщиков." onClose={() => setModal("")} wide>
-      <TelegramPanel suppliers={db.suppliers.filter((supplier) => supplier.username)} onToast={toastMsg} />
-      <div className="form-note" style={{ marginTop: 10 }}><AlertCircle size={13} /> Реальное оформление закупки, обновление каталога и остатка требуют протокола или Partner API поставщика. Кнопка создания заявки в каталоге пока не списывает деньги.</div>
+    {modal === "keys" && <Modal title="Telegram и поставщики" note="Подключение через Telegram Business без API ID/API Hash и my.telegram.org." onClose={() => setModal("")} wide>
+      <TelegramBusinessPanel
+        suppliers={db.suppliers.filter((supplier) => supplier.username)}
+        onToast={toastMsg}
+        initialSelectedUsername={telegramTargetUsername}
+      />
       <div className="form-actions"><button onClick={() => setModal("")}>Закрыть</button></div>
     </Modal>}
-
     {modal === "filters" && <Modal title="Фильтры" note="Настрой выдачу предложений." onClose={() => setModal("")}>
-      <div className="filter-opts"><label><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> Только в наличии</label><label><input type="checkbox" checked={onlyApi} onChange={(e) => setOnlyApi(e.target.checked)} /> Только API-предложения</label></div>
+      <div className="filter-opts"><label><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> Только в наличии</label></div>
       <div className="form-actions"><button onClick={clearFilters}>Сбросить</button><button className="primary" onClick={() => setModal("")}>Применить</button></div>
     </Modal>}
 

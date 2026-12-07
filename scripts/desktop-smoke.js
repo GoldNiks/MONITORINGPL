@@ -29,6 +29,10 @@ try {
   assert.equal(scriptResponse.status, 200, "Built React JavaScript must be served");
   const script = await scriptResponse.text();
   assert.ok(script.includes("Каталог пуст"), "Served JavaScript must contain the actual application UI");
+  assert.ok(script.includes("Подключить бота"), "Production UI must contain Telegram Business bot setup.");
+  assert.ok(script.includes("Открыть чат поставщика"), "Product details must route to the supplier chat.");
+  assert.ok(!script.includes("Добавить товар"), "Production catalog must not expose manual product creation.");
+  assert.ok(!script.includes("Создать заявку"), "Production UI must not present a local-only record as a real purchase.");
 
   const stylePath = html.match(/<link[^>]+href="([^"]+\.css)"/i)?.[1];
   assert.ok(stylePath, "Built CSS must be present in index.html");
