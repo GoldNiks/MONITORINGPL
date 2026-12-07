@@ -265,7 +265,7 @@ export default function SourcesPanel({
           </div>
           <div className="source-row-actions">
             <label className="source-enabled"><input type="checkbox" checked={source.enabled !== false} onChange={() => toggleSource(source)} /><span>Активен</span></label>
-            <button type="button" onClick={() => updateInterval(source, String(Number(source.intervalMinutes || 15) === 15 ? 30 : 15))} title="Переключить интервал между 15 и 30 минутами"><Clock3 size={12} /> {source.intervalMinutes || 15}м</button>
+            <label className="source-interval"><input type="number" min="5" max="1440" step="1" value={source.intervalMinutes || 15} onChange={(event) => updateInterval(source, event.target.value)} aria-label="Интервал проверки в минутах" /> мин.</label>
             <button type="button" onClick={() => void scanSource(source)} disabled={Boolean(busyId)} title="Проверить сейчас">
               {isBusy ? <LoaderCircle size={12} className="telegram-spin" /> : <RefreshCw size={12} />} Проверить
             </button>
