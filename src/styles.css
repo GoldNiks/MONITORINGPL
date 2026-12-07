@@ -188,3 +188,13 @@
 .sources-footnote{color:#837c8b;font-size:8px;line-height:1.55}
 @media(max-width:900px){.sources-add-form{grid-template-columns:1fr 1fr}.sources-add-form .sources-url-field{grid-column:1 / -1}.source-row{align-items:flex-start;flex-direction:column}.source-row-actions{justify-content:flex-start}}
 @media(max-width:620px){.sources-toolbar{align-items:stretch;flex-direction:column}.sources-add-form{grid-template-columns:1fr}.sources-add-form .sources-url-field{grid-column:auto}.source-row-actions{gap:4px}}
+
+.sources-price-change{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-bottom:1px solid #27232d}
+.sources-price-change:last-child{border-bottom:0}
+.sources-price-change>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.sources-price-change b{color:#e5deed;font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sources-price-change small{color:#787380;font-size:8px}
+.sources-price-change span{color:#aca5b5;font-size:8px;white-space:nowrap}
+.sources-price-change strong{font-size:8px;text-align:right}
+.sources-price-change strong.increase{color:#ed9d9d}
+.sources-price-change strong.decrease{color:#79c99d}
