@@ -13,7 +13,7 @@ const fakeFetch = async (url, options = {}) => {
   requests.push({ method, payload });
   let result;
   if (method === "getMe") {
-    result = { id: 123456789, is_bot: true, first_name: "Shop Hub", username: "shop_hub_test_bot" };
+    result = { id: 123456789, is_bot: true, first_name: "Shop Hub", username: "shop_hub_test_bot", can_connect_to_business: true };
   } else if (method === "getWebhookInfo") {
     result = { url: "" };
   } else if (method === "sendMessage") {
@@ -48,6 +48,22 @@ const connector = createTelegramBusinessConnector({
   startPollingAutomatically: false,
   now: () => Date.parse("2026-12-07T10:00:00Z")
 });
+
+const disabledBusinessConnector = createTelegramBusinessConnector({
+  accountStore: { save: async () => {}, load: async () => null, clear: async () => {} },
+  fetchImpl: async (url) => {
+    const method = String(url).split("/").at(-1);
+    const result = method === "getMe"
+      ? { id: 1, is_bot: true, username: "not_business_bot", can_connect_to_business: false }
+      : { url: "" };
+    return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
+  },
+  startPollingAutomatically: false
+});
+await assert.rejects(
+  disabledBusinessConnector.connect(token),
+  /Business Mode/
+);
 
 assert.equal(connector.getStatus().connected, false);
 const initial = await connector.connect(token);
