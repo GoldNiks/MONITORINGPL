@@ -6,7 +6,7 @@ const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
 const REDIRECT_LIMIT = 4;
 
-const normalizeText = (value) => String(value ?? "").replace(/\\s+/g, " ").trim();
+const normalizeText = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
 function decodeHtml(value) {
   return String(value || "")
@@ -16,30 +16,30 @@ function decodeHtml(value) {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
-    .replace(/&#(\\d+);/g, (_match, number) => String.fromCodePoint(Number(number)))
-    .replace(/&#x([\\da-f]+);/gi, (_match, number) => String.fromCodePoint(parseInt(number, 16)));
+    .replace(/&#(\d+);/g, (_match, number) => String.fromCodePoint(Number(number)))
+    .replace(/&#x([\da-f]+);/gi, (_match, number) => String.fromCodePoint(parseInt(number, 16)));
 }
 
 function htmlToText(value) {
   return decodeHtml(String(value || "")
-    .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\\s\\S]*?<\\/\\1>/gi, " ")
-    .replace(/<br\\s*\\/?\s*>/gi, "\\n")
-    .replace(/<\\/(?:p|div|li|tr|section|h[1-6]|article)>/gi, "\\n")
+    .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/(?:p|div|li|tr|section|h[1-6]|article)>/gi, "\n")
     .replace(/<[^>]+>/g, " "))
-    .replace(/[\\t\\f\\v ]+/g, " ")
-    .replace(/ *\\n */g, "\\n")
-    .replace(/\\n{3,}/g, "\\n\\n")
+    .replace(/[\t\f\v ]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
 function parseNumber(value) {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
   if (typeof value !== "string") return null;
-  let text = value.replace(/[^\\d,.\\-]/g, "");
+  let text = value.replace(/[^\d,.\-]/g, "");
   if (!text || text.includes("-")) return null;
   if (text.includes(",") && text.includes(".")) {
     if (text.lastIndexOf(",") > text.lastIndexOf(".")) {
-      text = text.replace(/\\./g, "").replace(",", ".");
+      text = text.replace(/\./g, "").replace(",", ".");
     } else {
       text = text.replace(/,/g, "");
     }
@@ -125,7 +125,7 @@ function collectJsonProducts(root) {
 
 function collectJsonLd(html) {
   const records = [];
-  const scripts = String(html || "").matchAll(/<script[^>]*type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi);
+  const scripts = String(html || "").matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
   for (const match of scripts) {
     try {
       records.push(JSON.parse(decodeHtml(match[1])));
@@ -138,7 +138,7 @@ function collectJsonLd(html) {
 
 function collectTelegramPosts(html) {
   const posts = [];
-  const pattern = /<div[^>]*class=["'][^"']*tgme_widget_message_text[^"']*["'][^>]*>([\\s\\S]*?)<\\/div>/gi;
+  const pattern = /<div[^>]*class=["'][^"']*tgme_widget_message_text[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi;
   for (const match of String(html || "").matchAll(pattern)) {
     const text = htmlToText(match[1]);
     if (text) posts.push(text);
@@ -148,11 +148,11 @@ function collectTelegramPosts(html) {
 
 function collectFeedItems(xml) {
   const blocks = [];
-  const pattern = /<(item|entry)\\b[^>]*>([\\s\\S]*?)<\\/\\1>/gi;
+  const pattern = /<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/gi;
   for (const match of String(xml || "").matchAll(pattern)) {
-    const title = match[2].match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1] || "";
-    const description = match[2].match(/<(?:description|summary|content:encoded|content)[^>]*>([\\s\\S]*?)<\\/(?:description|summary|content:encoded|content)>/i)?.[1] || "";
-    const content = [htmlToText(title), htmlToText(description)].filter(Boolean).join("\\n");
+    const title = match[2].match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";
+    const description = match[2].match(/<(?:description|summary|content:encoded|content)[^>]*>([\s\S]*?)<\/(?:description|summary|content:encoded|content)>/i)?.[1] || "";
+    const content = [htmlToText(title), htmlToText(description)].filter(Boolean).join("\n");
     if (content) blocks.push(content);
   }
   return blocks;
@@ -162,7 +162,7 @@ function mergeParsedProducts(...groups) {
   const byTitle = new Map();
   for (const product of groups.flat()) {
     if (!product?.title || !Number.isFinite(product.price)) continue;
-    const key = product.title.toLocaleLowerCase("ru-RU").replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+    const key = product.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     if (!key) continue;
     const existing = byTitle.get(key);
     if (!existing || product.stock !== null) byTitle.set(key, product);
@@ -233,15 +233,15 @@ export async function validatePublicSourceUrl(rawUrl, type) {
   if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
     throw new Error("Разрешены только публичные HTTP/HTTPS-адреса без логина и пароля.");
   }
-  const hostname = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost") ||
       hostname.endsWith(".local") || hostname.endsWith(".internal")) {
     throw new Error("Локальные и внутренние адреса нельзя использовать как источник.");
   }
-  if (type === "telegram-channel" && !/^t\\.me$/i.test(hostname)) {
+  if (type === "telegram-channel" && !/^t\.me$/i.test(hostname)) {
     throw new Error("Для публичного канала укажи ссылку вида https://t.me/s/username.");
   }
-  if (type === "telegram-channel" && !/^\\/s\\/[a-zA-Z0-9_]{5,32}\\/?$/.test(parsed.pathname)) {
+  if (type === "telegram-channel" && !/^\/s\/[a-zA-Z0-9_]{5,32}\/?$/.test(parsed.pathname)) {
     throw new Error("Нужна публичная лента канала: https://t.me/s/username.");
   }
   const addresses = isIP(hostname) ? [{ address: hostname }] : await lookup(hostname, { all: true, verbatim: true });
