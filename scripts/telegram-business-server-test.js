@@ -22,7 +22,7 @@ const fakeFetch = async (url, options = {}) => {
   apiCalls.push({ method, payload });
   let result;
   if (method === "getMe") {
-    result = { id: 100001, is_bot: true, first_name: "Hub", username: "hub_server_test_bot" };
+    result = { id: 100001, is_bot: true, first_name: "Hub", username: "hub_server_test_bot", can_connect_to_business: true };
   } else if (method === "getWebhookInfo") {
     result = { url: "" };
   } else if (method === "getUpdates") {
