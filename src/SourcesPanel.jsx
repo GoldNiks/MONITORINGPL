@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Clock3, Globe2, LoaderCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 const SOURCE_TYPES = [
@@ -134,10 +134,8 @@ export default function SourcesPanel({
   const [intervalMinutes, setIntervalMinutes] = useState("15");
   const [busyId, setBusyId] = useState("");
   const [message, setMessage] = useState("");
-  const [importBusy, setImportBusy] = useState(false);
   const [intervalDrafts, setIntervalDrafts] = useState({});
   const [priceChanges, setPriceChanges] = useState([]);
-  const fileRef = useRef(null);
 
   const selectedSupplier = useMemo(
     () => suppliers.find((supplier) => supplier.id === supplierId) || suppliers[0] || null,
