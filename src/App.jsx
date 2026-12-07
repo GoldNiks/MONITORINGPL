@@ -618,12 +618,12 @@ export default function App() {
             const offers = [...current.offers];
             for (const product of products) {
               const title = String(product.title || "").trim().slice(0, 300);
-              const normalizedTitle = title.toLocaleLowerCase("ru-RU").replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+              const normalizedTitle = title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
               if (!normalizedTitle || !Number.isFinite(Number(product.price)) || Number(product.price) < 0) continue;
               const existing = offers.find((offer) =>
                 offer.supplierId === supplierId &&
                 offer.sourceManaged === true &&
-                offer.title.toLocaleLowerCase("ru-RU").replace(/[^\\p{L}\\p{N}]+/gu, " ").trim() === normalizedTitle
+                offer.title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu, " ").trim() === normalizedTitle
               );
               const stockKnown = product.stock !== null && product.stock !== undefined && Number.isFinite(Number(product.stock));
               if (existing) {
