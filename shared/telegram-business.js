@@ -235,6 +235,7 @@ export function createTelegramBusinessConnector({
             await saveCredentials();
           }
           if (updates?.length) await notifyStatus();
+          else await sleep(250);
         } catch (error) {
           if (stopping || error?.name === "AbortError") break;
           lastError = error?.message || "Ошибка получения Business-обновлений Telegram.";
