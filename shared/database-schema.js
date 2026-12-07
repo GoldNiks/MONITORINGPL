@@ -51,8 +51,8 @@ export function validateDatabase(value) {
   for (const supplier of value.suppliers) {
     if (!isRecord(supplier) || !isNonEmptyString(supplier.id, 128) ||
         !isNonEmptyString(supplier.name, 200) ||
-        typeof supplier.username !== "string" ||
-        !/^[a-zA-Z0-9_]{5,32}$/.test(supplier.username)) {
+        (supplier.username !== undefined && supplier.username !== "" &&
+          (typeof supplier.username !== "string" || !/^[a-zA-Z0-9_]{5,32}$/.test(supplier.username)))) {
       return "У каждой площадки должны быть уникальный ID, название и корректный Telegram username.";
     }
     if (supplierIds.has(supplier.id)) return "В базе обнаружены повторяющиеся ID площадок.";
@@ -63,6 +63,36 @@ export function validateDatabase(value) {
     }
     if (supplier.apiEnabled !== undefined && typeof supplier.apiEnabled !== "boolean") {
       return "Флаг Partner API площадки должен быть логическим значением.";
+    }
+
+    if (supplier.sources !== undefined) {
+      if (!Array.isArray(supplier.sources) || supplier.sources.length > 30) {
+        return "У площадки должно быть не более 30 источников данных.";
+      }
+      const sourceIds = new Set();
+      for (const source of supplier.sources) {
+        if (!isRecord(source) ||
+            !isNonEmptyString(source.id, 128) ||
+            !["website", "telegram-channel", "rss", "json"].includes(source.type) ||
+            !isNonEmptyString(source.url, 2000)) {
+          return "У каждого источника должны быть ID, поддерживаемый тип и адрес.";
+        }
+        if (sourceIds.has(source.id)) return "У площадки обнаружены повторяющиеся ID источников.";
+        sourceIds.add(source.id);
+        if (source.name !== undefined && !isOptionalString(source.name, 120)) {
+          return "Название источника слишком длинное.";
+        }
+        if (source.enabled !== undefined && typeof source.enabled !== "boolean") {
+          return "Флаг активности источника должен быть логическим значением.";
+        }
+        if (source.intervalMinutes !== undefined &&
+            !isFiniteNumber(source.intervalMinutes, { min: 5, integer: true })) {
+          return "Интервал источника должен быть целым числом не менее 5 минут.";
+        }
+        for (const field of ["lastCheckedAt", "lastStatus", "lastError"]) {
+          if (!isOptionalString(source[field], 500)) return "Статус источника слишком длинный.";
+        }
+      }
     }
   }
 
