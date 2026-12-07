@@ -19,11 +19,11 @@ const field = (row, keys) => {
 
 function parsePrice(value) {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
-  let text = String(value ?? "").replace(/[^\\d,.\\-]/g, "");
+  let text = String(value ?? "").replace(/[^\d,.\-]/g, "");
   if (!text || text.includes("-")) return null;
   if (text.includes(",") && text.includes(".")) {
     text = text.lastIndexOf(",") > text.lastIndexOf(".")
-      ? text.replace(/\\./g, "").replace(",", ".")
+      ? text.replace(/\./g, "").replace(",", ".")
       : text.replace(/,/g, "");
   } else {
     text = text.replace(",", ".");
@@ -34,7 +34,7 @@ function parsePrice(value) {
 
 function parseStock(value) {
   if (value === null || value === undefined || value === "") return null;
-  const number = Number(String(value).replace(",", ".").replace(/[^\\d.]/g, ""));
+  const number = Number(String(value).replace(",", ".").replace(/[^\d.]/g, ""));
   if (Number.isFinite(number) && number >= 0) return number;
   const text = normalized(value);
   if (/^(нет|0|out of stock|sold out|unavailable)$/.test(text)) return 0;
@@ -43,13 +43,13 @@ function parseStock(value) {
 }
 
 function parseCsv(text) {
-  const firstLine = String(text).split(/\\r?\\n/, 1)[0] || "";
-  const delimiter = ([";", "\\t", ","].sort((a, b) => firstLine.split(b).length - firstLine.split(a).length))[0];
+  const firstLine = String(text).split(/\r?\n/, 1)[0] || "";
+  const delimiter = ([";", "\t", ","].sort((a, b) => firstLine.split(b).length - firstLine.split(a).length))[0];
   const rows = [];
   let row = [];
   let cell = "";
   let quoted = false;
-  const input = String(text).replace(/^\\uFEFF/, "");
+  const input = String(text).replace(/^\uFEFF/, "");
   for (let index = 0; index < input.length; index += 1) {
     const character = input[index];
     if (character === '"') {
@@ -57,8 +57,8 @@ function parseCsv(text) {
       else quoted = !quoted;
     } else if (character === delimiter && !quoted) {
       row.push(cell.trim()); cell = "";
-    } else if ((character === "\\n" || character === "\\r") && !quoted) {
-      if (character === "\\r" && input[index + 1] === "\\n") index += 1;
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && input[index + 1] === "\n") index += 1;
       row.push(cell.trim()); cell = "";
       if (row.some(Boolean)) rows.push(row);
       row = [];
@@ -152,7 +152,7 @@ export default function SourcesPanel({
     const cleanUrl = url.trim();
     const interval = Number(intervalMinutes);
     if (!selectedSupplier) return setMessage("Сначала добавь поставщика.");
-    if (!/^https?:\\/\\//i.test(cleanUrl)) return setMessage("Источник должен начинаться с http:// или https://.");
+    if (!/^https?:\/\//i.test(cleanUrl)) return setMessage("Источник должен начинаться с http:// или https://.");
     if (!Number.isSafeInteger(interval) || interval < 5 || interval > 1440) return setMessage("Интервал должен быть от 5 до 1440 минут.");
     if (sources.some((source) => source.url === cleanUrl && source.type === type)) return setMessage("Такой источник уже добавлен.");
     saveSources([...sources, {
